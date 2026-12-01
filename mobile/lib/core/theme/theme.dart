@@ -72,10 +72,11 @@ class VDBusColors {
   static const Color overlay = Color(0x730F172A);
   static const Color shadowSm = Color(0x0D000000);
   static const Color shadowMd = Color(0x1A000000);
-  static const Color shadowLg = Color(0x260000000);
+  static const Color shadowLg = Color(0x26000000);
 
   // On-primary / on-dark surface color used for icon foregrounds
   static const Color onPrimary = Color(0xFFFFFFFF);
+  static const Color onPrimary70 = Color(0xB3FFFFFF);
 }
 
 /// ============================================================================
@@ -425,8 +426,8 @@ class VDBusTheme {
         backgroundColor: surface,
         selectedItemColor: primary,
         unselectedItemColor: textMuted,
-        selectedFontSize: VDBusFontSize.xs,
-        unselectedFontSize: 11,
+        selectedLabelStyle: const TextStyle(fontSize: VDBusFontSize.xs),
+        unselectedLabelStyle: const TextStyle(fontSize: 11),
         type: BottomNavigationBarType.fixed,
         elevation: 0,
       ),

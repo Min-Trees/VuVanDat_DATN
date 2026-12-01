@@ -24,7 +24,7 @@ public static class SchemaBootstrapper
     public const string DemoAdminEmail = "admin@vdbus.vn";
 
     /// <summary>Mat khau tai khoan admin mac dinh (dev/demo).</summary>
-    public const string DemoAdminPassword = "Admin@123";
+    public const string DemoAdminPassword = "AdminPassword123!";
 
     public static async Task InitializeAsync(
         ApplicationDbContext db,

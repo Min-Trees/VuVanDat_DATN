@@ -88,12 +88,30 @@ public class FuelController : ControllerBase
     {
         try
         {
-            var summary = await _fuelService.GetVehicleConsumptionSummaryAsync(vehicleId, fromDate, toDate, ct);
+            // Chu hoa sang UTC: PostgreSQL yeu cau timestamp voi Kind=Utc.
+            var fromUtc = NormalizeToUtc(fromDate);
+            var toUtc = NormalizeToUtc(toDate);
+
+            var summary = await _fuelService.GetVehicleConsumptionSummaryAsync(vehicleId, fromUtc, toUtc, ct);
             return Ok(summary);
         }
         catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    /// <summary>
+    /// Chuyen DateTime sang UTC: neu Kind=Unspecified thi coi nhu gio dia phuong,
+    /// nguoc lai giu nguyen gio UTC.
+    /// </summary>
+    private static DateTime NormalizeToUtc(DateTime value)
+    {
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        };
     }
 }

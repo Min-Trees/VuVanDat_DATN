@@ -94,12 +94,23 @@ public class AuthService : IAuthService
     {
         // Query user IgnoreQueryFilters vì chưa có tenant context
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-        var user = await _context.Users
+
+        // Email trùng lặp: lấy tất cả user cùng email rồi thử lần lượt,
+        // tránh FirstOrDefault chọn nhầm bản ghi cũ có hash sai.
+        var candidates = await _context.Users
             .IgnoreQueryFilters()
             .Include(u => u.Tenant)
-            .FirstOrDefaultAsync(u => u.Email == normalizedEmail && u.IsActive, ct);
+            .Where(u => u.Email == normalizedEmail && u.IsActive)
+            .ToListAsync(ct);
 
-        if (user == null || !_passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
+        if (candidates.Count == 0)
+        {
+            throw new AuthenticationException("Tài khoản hoặc mật khẩu không chính xác.");
+        }
+
+        var user = candidates.FirstOrDefault(u => _passwordHasher.VerifyPassword(request.Password, u.PasswordHash));
+
+        if (user == null)
         {
             throw new AuthenticationException("Tài khoản hoặc mật khẩu không chính xác.");
         }

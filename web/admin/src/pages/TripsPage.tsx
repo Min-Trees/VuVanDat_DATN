@@ -12,6 +12,7 @@ import {
 import { useI18n } from '../i18n/i18nContext';
 import { tripsService, type Trip } from '../services/apiService';
 import { useDataTable } from '../hooks/useDataTable';
+import { toStatusLabel, TRIP_STATUS_LABELS } from '../utils/statusLabels';
 import '../styles/Page.scss';
 
 /** Chuẩn hoá chuyến đi từ backend (PascalCase -> camelCase). */
@@ -23,7 +24,7 @@ function normalizeTrip(raw: any): Trip {
     vehicleId: raw.vehicleId ?? raw.VehicleId ?? '',
     licensePlate: raw.licensePlate ?? raw.LicensePlate ?? '',
     driverId: raw.driverId ?? raw.DriverId ?? '',
-    status: raw.status ?? raw.Status ?? '',
+    status: toStatusLabel(raw.status ?? raw.Status, TRIP_STATUS_LABELS, 'scheduled'),
     startAtUtc: raw.startAtUtc ?? raw.StartAtUtc ?? null,
     endAtUtc: raw.endAtUtc ?? raw.EndAtUtc ?? null,
     totalDistanceKm: raw.totalDistanceKm ?? raw.TotalDistanceKm ?? 0,

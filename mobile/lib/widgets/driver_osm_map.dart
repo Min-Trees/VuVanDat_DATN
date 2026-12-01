@@ -79,7 +79,7 @@ class DriverOsmMap extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                       decoration: BoxDecoration(
-                        color: VDBusColors.info[700],
+                        color: VDBusColors.info,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text(
@@ -103,7 +103,7 @@ class DriverOsmMap extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                       decoration: BoxDecoration(
-                        color: VDBusColors.purple[700],
+                        color: VDBusColors.purple,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text(
@@ -127,7 +127,7 @@ class DriverOsmMap extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isMoving ? VDBusColors.successText : VDBusColors.textMuted[700],
+                        color: isMoving ? VDBusColors.successText : VDBusColors.textSecondary,
                         borderRadius: BorderRadius.circular(4),
                         boxShadow: const [
                           BoxShadow(color: VDBusColors.shadowMd, blurRadius: 4, offset: Offset(0, 2)),
@@ -150,7 +150,7 @@ class DriverOsmMap extends StatelessWidget {
                         width: 28,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: isMoving ? VDBusColors.successText : VDBusColors.textMuted[800],
+                          color: isMoving ? VDBusColors.successText : VDBusColors.textPrimary,
                           shape: BoxShape.circle,
                           border: Border.all(color: VDBusColors.onPrimary, width: 2),
                           boxShadow: const [

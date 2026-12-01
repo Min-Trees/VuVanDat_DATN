@@ -46,3 +46,8 @@ Thumbs.db
 *.log
 tmp/
 temp/
+
+# Docs / BCTN output (anh chup man hinh sinh tu he thong)
+docs/images/bctn/
+docs/images/verify/
+docs/*.pdf

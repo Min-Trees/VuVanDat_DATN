@@ -24,6 +24,7 @@ import {
   type VietQrResponse,
 } from '../services/apiService';
 import { useDataTable } from '../hooks/useDataTable';
+import { toStatusLabel, PAYMENT_STATUS_LABELS } from '../utils/statusLabels';
 import '../styles/Page.scss';
 
 export interface InvoiceItem {
@@ -55,6 +56,9 @@ export interface InvoiceItem {
 /**
  * Chuan hoa hoa don tu backend. ASP.NET Core tra ve PascalCase o
  * cac action cu the, frontend chuan hoa ve camelCase.
+ *
+ * Luu y: `status` tren backend la enum so (PaymentStatus) nen phai
+ * doi sang chuoi truoc khi goi cac ham xu ly chuoi (toLowerCase...).
  */
 function normalizeInvoice(raw: any): InvoiceItem {
   const customer = raw.customer ?? raw.Customer;
@@ -81,7 +85,7 @@ function normalizeInvoice(raw: any): InvoiceItem {
     subTotalVnd: raw.subTotalVnd ?? raw.SubTotalVnd ?? raw.subtotalVnd ?? raw.SubtotalVnd ?? 0,
     vatAmountVnd: raw.vatAmountVnd ?? raw.VatAmountVnd ?? raw.taxVnd ?? raw.TaxVnd ?? 0,
     totalAmountVnd: raw.totalAmountVnd ?? raw.TotalAmountVnd ?? raw.totalVnd ?? raw.TotalVnd ?? 0,
-    status: raw.status ?? raw.Status ?? '',
+    status: toStatusLabel(raw.status ?? raw.Status, PAYMENT_STATUS_LABELS, 'pending'),
     issuedDateUtc: raw.issuedDateUtc ?? raw.IssuedDateUtc ?? raw.issuedAtUtc ?? raw.IssuedAtUtc ?? '',
     dueDateUtc: raw.dueDateUtc ?? raw.DueDateUtc ?? raw.dueAtUtc ?? raw.DueAtUtc ?? '',
     paymentDateUtc: raw.paymentDateUtc ?? raw.PaymentDateUtc ?? raw.paidAtUtc ?? raw.PaidAtUtc,

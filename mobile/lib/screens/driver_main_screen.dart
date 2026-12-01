@@ -13,7 +13,11 @@ import 'trip_offer_screen.dart';
 import 'truck_navigation_screen.dart';
 
 class DriverMainScreen extends StatefulWidget {
-  const DriverMainScreen({super.key});
+  /// Mo man hinh cu the ngay khi vao app (dung cho chup anh kiem thu / tinh nang).
+  /// Cac gia tri ho tro: 'trip', 'cockpit', 'epod', 'wallet', 'documents', 'fuel'.
+  final String? debugInitialScreen;
+
+  const DriverMainScreen({super.key, this.debugInitialScreen});
 
   @override
   State<DriverMainScreen> createState() => _DriverMainScreenState();
@@ -33,6 +37,64 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     super.initState();
     _setupDefaultTrip();
     _fetchActiveTrip();
+    _applyDebugInitialScreen();
+  }
+
+  /// Mo truc tiep man hinh theo `debugInitialScreen` (chi dung cho kiem thu).
+  void _applyDebugInitialScreen() {
+    final target = widget.debugInitialScreen;
+    if (target == null || target.isEmpty) return;
+
+    // Doi tab truoc, cac man hinh push sang do.
+    switch (target) {
+      case 'cockpit':
+        _currentIndex = 1;
+        break;
+      case 'epod':
+        _currentIndex = 2;
+        break;
+      case 'wallet':
+        _currentIndex = 3;
+        break;
+      default:
+        _currentIndex = 0;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      switch (target) {
+        case 'documents':
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => DocumentWalletScreen(
+                driverName: _driverName,
+                vehiclePlate: _vehiclePlate,
+              ),
+            ),
+          );
+          break;
+        case 'fuel':
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => FuelEntryScreen(
+                vehiclePlate: _vehiclePlate,
+                driverName: _driverName,
+              ),
+            ),
+          );
+          break;
+        case 'cockpit-hud':
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => CockpitScreen(
+                vehiclePlate: _vehiclePlate,
+                driverName: _driverName,
+              ),
+            ),
+          );
+          break;
+      }
+    });
   }
 
   void _setupDefaultTrip() {

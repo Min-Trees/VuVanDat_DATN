@@ -18,6 +18,7 @@ import { useI18n } from '../i18n/i18nContext';
 import { usersService, type AdminUser } from '../services/apiService';
 import { useDataTable } from '../hooks/useDataTable';
 import { ALL_PERMISSIONS, getRolePermissions, type UserRole } from '../auth/rbac';
+import { toStatusLabel, USER_ROLE_LABELS } from '../utils/statusLabels';
 import '../styles/Page.scss';
 
 const ROLES: UserRole[] = [
@@ -34,7 +35,7 @@ function normalizeUser(raw: any): AdminUser {
     id: raw.id ?? raw.Id ?? '',
     email: raw.email ?? raw.Email ?? raw.userName ?? raw.UserName ?? '',
     fullName: raw.fullName ?? raw.FullName ?? raw.displayName ?? raw.DisplayName ?? '',
-    role: raw.role ?? raw.Role ?? 'Shipper',
+    role: toStatusLabel(raw.role ?? raw.Role, USER_ROLE_LABELS, 'shipper'),
     tenantId: raw.tenantId ?? raw.TenantId ?? '',
     isActive: raw.isActive ?? raw.IsActive ?? true,
     phone: raw.phone ?? raw.Phone ?? '',
