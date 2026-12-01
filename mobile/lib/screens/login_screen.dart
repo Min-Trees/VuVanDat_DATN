@@ -84,7 +84,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 border: Border.all(color: VDBusColors.borderSubtle),
                 boxShadow: const [
                   BoxShadow(
-                    color: Colors.black12,
+                    color: VDBusColors.shadowSm,
                     blurRadius: 10,
                     offset: Offset(0, 4),
                   ),
@@ -200,7 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? const SizedBox(
                             width: 22,
                             height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: VDBusColors.onPrimary),
                           )
                         : const Text(
                             'ĐĂNG NHẬP VÀO CA',
@@ -208,7 +208,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: VDBusColors.primary,
-                      foregroundColor: Colors.white,
+                      foregroundColor: VDBusColors.onPrimary,
                       minimumSize: const Size.fromHeight(50),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(VDBusRadius.sm),

@@ -393,10 +393,10 @@ export const OrdersPage: React.FC = () => {
       header: 'Mã đơn / Khách hàng',
       render: (val: string, row: OrderRecord) => (
         <div>
-          <span style={{ fontWeight: 600, fontFamily: 'var(--vdbus-font-mono)', color: 'var(--vdbus-color-primary-600)' }}>
+          <span style={{ fontWeight: 600, fontFamily: 'var(--vdbus-font-mono)', color: 'var(--vdbus-color-primary)' }}>
             {val}
           </span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)', marginTop: '2px' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: '2px' }}>
             {row.customer?.name || 'Khách vãng lai'}
           </div>
         </div>
@@ -407,10 +407,10 @@ export const OrdersPage: React.FC = () => {
       header: 'Lộ trình Lấy -> Giao',
       render: (val: string, row: OrderRecord) => (
         <div style={{ maxWidth: '300px' }}>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
             <strong>Lấy:</strong> {val}
           </div>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-primary)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-primary)', marginTop: '4px' }}>
             <strong>Giao:</strong> {row.deliveryAddress}
           </div>
         </div>
@@ -423,7 +423,7 @@ export const OrdersPage: React.FC = () => {
       render: (val: number, row: OrderRecord) => (
         <div>
           <span style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{(val / 1000).toFixed(1)} tấn</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
             {row.totalVolumeCbm} m³
           </div>
         </div>
@@ -448,12 +448,12 @@ export const OrdersPage: React.FC = () => {
             <span style={{ fontFamily: 'var(--vdbus-font-mono)', fontWeight: 600 }}>
               {row.trip.vehicle.licensePlate}
             </span>
-            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)' }}>
+            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
               {row.trip.driver?.fullName || 'Tài xế'}
             </div>
           </div>
         ) : (
-          <span style={{ color: 'var(--vdbus-text-muted)', fontStyle: 'italic' }}>Chưa điều xe</span>
+          <span style={{ color: 'var(--vdbus-color-text-muted)', fontStyle: 'italic' }}>Chưa điều xe</span>
         )
       ),
     },
@@ -546,16 +546,16 @@ export const OrdersPage: React.FC = () => {
         {selectedOrder && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {/* Header info */}
-            <div style={{ padding: '12px', background: 'var(--vdbus-surface-secondary)', borderRadius: '6px' }}>
+            <div style={{ padding: '12px', background: 'var(--vdbus-color-bg-subtle)', borderRadius: '6px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontWeight: 600, color: 'var(--vdbus-text-primary)' }}>
+                <span style={{ fontWeight: 600, color: 'var(--vdbus-color-text-primary)' }}>
                   {selectedOrder.customer?.name}
                 </span>
                 <Badge variant={orderStatusMeta[selectedOrder.status]?.variant || 'neutral'}>
                   {orderStatusMeta[selectedOrder.status]?.label || selectedOrder.status}
                 </Badge>
               </div>
-              <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+              <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                 <div>Trọng lượng: {(selectedOrder.totalWeightKg / 1000).toFixed(1)} tấn</div>
                 <div>Thể tích: {selectedOrder.totalVolumeCbm} m³</div>
                 <div>Cước cước: {formatCurrencyVnd(selectedOrder.freightAmountVnd)}</div>
@@ -619,26 +619,26 @@ export const OrdersPage: React.FC = () => {
               <h4 style={{ margin: 0, fontSize: 'var(--vdbus-font-size-base)', fontWeight: 600 }}>
                 Thông tin điểm lấy & giao hàng
               </h4>
-              <div style={{ padding: '10px', border: '1px solid var(--vdbus-border-subtle)', borderRadius: '6px' }}>
-                <div style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-primary-600)' }}>
+              <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
+                <div style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-primary)' }}>
                   Điểm lấy hàng (Pickup)
                 </div>
                 <div style={{ fontSize: 'var(--vdbus-font-size-sm)', marginTop: '4px' }}>
                   {selectedOrder.pickupAddress}
                 </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginTop: '2px' }}>
                   Liên hệ: {selectedOrder.pickupContactName} - {selectedOrder.pickupContactPhone}
                 </div>
               </div>
 
-              <div style={{ padding: '10px', border: '1px solid var(--vdbus-border-subtle)', borderRadius: '6px' }}>
-                <div style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-success-600)' }}>
+              <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
+                <div style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-success-text)' }}>
                   Điểm giao hàng (Delivery)
                 </div>
                 <div style={{ fontSize: 'var(--vdbus-font-size-sm)', marginTop: '4px' }}>
                   {selectedOrder.deliveryAddress}
                 </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginTop: '2px' }}>
                   Liên hệ: {selectedOrder.deliveryContactName} - {selectedOrder.deliveryContactPhone}
                 </div>
               </div>
@@ -646,18 +646,18 @@ export const OrdersPage: React.FC = () => {
 
             {/* Chứng từ giao hàng điện tử ePOD nếu đã giao */}
             {selectedOrder.podRecord && (
-              <div style={{ padding: '12px', background: 'var(--vdbus-surface-tertiary)', borderRadius: '6px', border: '1px solid var(--vdbus-border-subtle)' }}>
+              <div style={{ padding: '12px', background: 'var(--vdbus-color-bg-hover)', borderRadius: '6px', border: '1px solid var(--vdbus-color-border-subtle)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)' }}>Chứng chỉ giao hàng điện tử (ePOD)</span>
                   <Badge variant="success">Toàn vẹn</Badge>
                 </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)', marginTop: '6px' }}>
+                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: '6px' }}>
                   Người nhận: <strong>{selectedOrder.podRecord.receiverName}</strong>
                 </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginTop: '2px' }}>
                   Thời gian: {new Date(selectedOrder.podRecord.deliveryTimeUtc).toLocaleString('vi-VN')}
                 </div>
-                <div style={{ marginTop: '8px', fontSize: 'var(--vdbus-font-size-xs)', fontFamily: 'var(--vdbus-font-mono)', background: 'var(--vdbus-surface-primary)', padding: '6px', borderRadius: '4px', wordBreak: 'break-all' }}>
+                <div style={{ marginTop: '8px', fontSize: 'var(--vdbus-font-size-xs)', fontFamily: 'var(--vdbus-font-mono)', background: 'var(--vdbus-color-bg-surface)', padding: '6px', borderRadius: '4px', wordBreak: 'break-all' }}>
                   Mã băm SHA-256: {selectedOrder.podRecord.hashSha256}
                 </div>
               </div>
@@ -697,7 +697,7 @@ export const OrdersPage: React.FC = () => {
           </FormField>
 
           {/* Lấy hàng */}
-          <div style={{ padding: '10px', border: '1px solid var(--vdbus-border-subtle)', borderRadius: '6px' }}>
+          <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
             <span style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', display: 'block', marginBottom: '8px' }}>
               Thông tin điểm lấy hàng (Pickup)
             </span>
@@ -729,7 +729,7 @@ export const OrdersPage: React.FC = () => {
           </div>
 
           {/* Giao hàng */}
-          <div style={{ padding: '10px', border: '1px solid var(--vdbus-border-subtle)', borderRadius: '6px' }}>
+          <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
             <span style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', display: 'block', marginBottom: '8px' }}>
               Thông tin điểm giao hàng (Delivery)
             </span>

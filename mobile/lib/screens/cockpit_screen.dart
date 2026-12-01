@@ -126,7 +126,7 @@ class _CockpitScreenState extends State<CockpitScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: VDBusColors.errorText,
-              foregroundColor: Colors.white,
+              foregroundColor: VDBusColors.onPrimary,
             ),
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('ĐÃ HIỂU'),

@@ -15,6 +15,8 @@ public class User : BaseEntity, ITenantEntity
     public bool IsActive { get; set; } = true;
     public string? RefreshToken { get; set; }
     public DateTime? RefreshTokenExpiryTimeUtc { get; set; }
+    /// <summary>Thoi diem dang nhap gan nhat (cap nhat khi dang nhap thanh cong).</summary>
+    public DateTime? LastLoginAtUtc { get; set; }
 
     // Navigation
     public Tenant? Tenant { get; set; }

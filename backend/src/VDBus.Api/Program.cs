@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using VDBus.Api.Data;
 using VDBus.Api.Middlewares;
 using VDBus.Application.Common.Interfaces;
 using VDBus.Application.Services;
@@ -172,18 +173,11 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Ensure Database is created on startup
+// Ensure Database is created on startup (bootstrap schema + du lieu tham chieu)
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    try
-    {
-        db.Database.EnsureCreated();
-    }
-    catch (Exception ex)
-    {
-        app.Logger.LogWarning(ex, "Database EnsureCreated failed or already initialized.");
-    }
+    await SchemaBootstrapper.InitializeAsync(db, app.Logger);
 }
 
 // 7. Middlewares Pipeline

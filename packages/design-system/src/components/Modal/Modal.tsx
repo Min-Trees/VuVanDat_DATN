@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { IconClose } from '../../icons';
-import './Modal.css';
+import './Modal.scss';
 
 export interface ModalProps {
   isOpen: boolean;

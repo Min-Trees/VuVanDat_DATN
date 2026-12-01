@@ -1,0 +1,330 @@
+// ============================================================================
+// VDBUS DISPATCH CONSOLE - Bàn điều phối phương tiện & tài xế
+// ============================================================================
+@use 'vdbus-foundation' as *;
+
+.vdbus-dispatch {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+// --------------------------------------------------------------------------
+// Cột trái - danh sách đơn chờ điều xe
+// --------------------------------------------------------------------------
+.vdbus-dispatch__queue {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.vdbus-dispatch__queue-header {
+  padding: var(--vdbus-space-3);
+  border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+}
+
+.vdbus-dispatch__queue-title {
+  font-size: var(--vdbus-font-size-sm);
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-text-primary);
+}
+
+.vdbus-dispatch__queue-list {
+  overflow-y: auto;
+  flex: 1;
+
+  @include scrollbar-thin;
+}
+
+// --------------------------------------------------------------------------
+// Thẻ đơn hàng trong hàng đợi
+// --------------------------------------------------------------------------
+.vdbus-dispatch__order {
+  padding: var(--vdbus-space-3);
+  border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  border-left: 3px solid transparent;
+  background-color: var(--vdbus-color-bg-surface);
+  cursor: pointer;
+  transition: background-color $duration-fast ease;
+
+  &:hover {
+    background-color: var(--vdbus-color-bg-subtle);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &--selected {
+    background-color: var(--vdbus-color-bg-hover);
+    border-left-color: var(--vdbus-color-primary);
+  }
+}
+
+.vdbus-dispatch__order-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+}
+
+.vdbus-dispatch__order-code {
+  font-family: var(--vdbus-font-mono);
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-primary);
+  font-size: var(--vdbus-font-size-sm);
+}
+
+.vdbus-dispatch__order-weight {
+  font-size: var(--vdbus-font-size-xs);
+  font-family: var(--vdbus-font-mono);
+  font-weight: var(--vdbus-font-weight-medium);
+
+  @include tabular;
+}
+
+.vdbus-dispatch__order-customer {
+  font-size: var(--vdbus-font-size-xs);
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-text-primary);
+  margin-top: var(--vdbus-space-1);
+}
+
+.vdbus-dispatch__order-route {
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-secondary);
+  margin-top: var(--vdbus-space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-1);
+}
+
+.vdbus-dispatch__order-window {
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-muted);
+  margin-top: 2px;
+}
+
+// --------------------------------------------------------------------------
+// Cột phải
+// --------------------------------------------------------------------------
+.vdbus-dispatch__detail {
+  padding: var(--vdbus-space-4);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-4);
+  height: 100%;
+
+  @include scrollbar-thin;
+}
+
+// --------------------------------------------------------------------------
+// Tóm tắt đơn đang chọn
+// --------------------------------------------------------------------------
+.vdbus-dispatch__summary {
+  padding: var(--vdbus-space-3);
+  background-color: var(--vdbus-color-bg-subtle);
+  border-radius: var(--vdbus-radius-md);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+}
+
+.vdbus-dispatch__summary-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--vdbus-space-3);
+  margin-bottom: var(--vdbus-space-2);
+  flex-wrap: wrap;
+}
+
+.vdbus-dispatch__summary-title {
+  font-size: var(--vdbus-font-size-base);
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-text-primary);
+}
+
+.vdbus-dispatch__summary-freight {
+  font-family: var(--vdbus-font-mono);
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-primary);
+
+  @include tabular;
+}
+
+.vdbus-dispatch__summary-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--vdbus-space-2);
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-secondary);
+}
+
+.vdbus-dispatch__summary-stats strong {
+  color: var(--vdbus-color-text-primary);
+}
+
+.vdbus-dispatch__summary-addresses {
+  margin-top: var(--vdbus-space-2);
+  font-size: var(--vdbus-font-size-xs);
+}
+
+// --------------------------------------------------------------------------
+// Bảng xếp hạng phương tiện
+// --------------------------------------------------------------------------
+.vdbus-dispatch__ranking-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--vdbus-space-3);
+  gap: var(--vdbus-space-2);
+  flex-wrap: wrap;
+}
+
+.vdbus-dispatch__ranking-title {
+  margin: 0;
+  font-size: var(--vdbus-font-size-base);
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-text-primary);
+}
+
+.vdbus-dispatch__ranking-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-3);
+}
+
+// --------------------------------------------------------------------------
+// Thẻ phương tiện khuyến nghị
+// --------------------------------------------------------------------------
+.vdbus-dispatch__vehicle {
+  padding: var(--vdbus-space-3);
+  border-radius: var(--vdbus-radius-md);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-default);
+  background-color: var(--vdbus-color-bg-surface);
+  box-shadow: var(--vdbus-shadow-sm);
+
+  &--overloaded {
+    border-color: var(--vdbus-color-border-subtle);
+    box-shadow: none;
+  }
+}
+
+.vdbus-dispatch__vehicle-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--vdbus-space-3);
+  margin-bottom: var(--vdbus-space-2);
+}
+
+.vdbus-dispatch__vehicle-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+  flex-wrap: wrap;
+}
+
+.vdbus-dispatch__vehicle-plate {
+  font-weight: var(--vdbus-font-weight-semibold);
+  font-family: var(--vdbus-font-mono);
+  font-size: var(--vdbus-font-size-base);
+  color: var(--vdbus-color-text-primary);
+}
+
+.vdbus-dispatch__vehicle-meta {
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-secondary);
+  margin-top: var(--vdbus-space-1);
+}
+
+.vdbus-dispatch__vehicle-score {
+  width: 160px;
+  flex-shrink: 0;
+}
+
+// --------------------------------------------------------------------------
+// Chi tiết 4 thành phần điểm
+// --------------------------------------------------------------------------
+.vdbus-dispatch__score-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--vdbus-space-2);
+  padding: var(--vdbus-space-2);
+  background-color: var(--vdbus-color-bg-subtle);
+  border-radius: var(--vdbus-radius-base);
+  font-size: var(--vdbus-font-size-xs);
+  margin: var(--vdbus-space-2) 0;
+}
+
+.vdbus-dispatch__score-label {
+  color: var(--vdbus-color-text-muted);
+  display: block;
+}
+
+.vdbus-dispatch__score-value {
+  font-family: var(--vdbus-font-mono);
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-text-primary);
+}
+
+// --------------------------------------------------------------------------
+// Lý do minh bạch
+// --------------------------------------------------------------------------
+.vdbus-dispatch__reasons {
+  margin: var(--vdbus-space-2) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-1);
+}
+
+.vdbus-dispatch__reason {
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-secondary);
+  display: flex;
+  align-items: baseline;
+  gap: var(--vdbus-space-1);
+
+  &--negative {
+    color: var(--vdbus-color-error);
+  }
+
+  &__bullet {
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+}
+
+.vdbus-dispatch__vehicle-actions {
+  margin-top: var(--vdbus-space-3);
+  display: flex;
+  justify-content: flex-end;
+}
+
+// --------------------------------------------------------------------------
+// Responsive
+// --------------------------------------------------------------------------
+@include down($breakpoint-lg) {
+  .vdbus-dispatch__summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vdbus-dispatch__score-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@include down($breakpoint-md) {
+  .vdbus-dispatch__vehicle-top {
+    flex-direction: column;
+  }
+
+  .vdbus-dispatch__vehicle-score {
+    width: 100%;
+  }
+}

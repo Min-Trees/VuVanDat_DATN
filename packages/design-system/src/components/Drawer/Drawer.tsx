@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { IconClose } from '../../icons';
-import './Drawer.css';
+import './Drawer.scss';
 
 export interface DrawerProps {
   isOpen: boolean;

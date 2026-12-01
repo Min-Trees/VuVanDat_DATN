@@ -13,10 +13,11 @@ import {
   IconMapPin,
   IconRadio,
   IconClock,
+  IconShield,
 } from '@vdbus/design-system';
 import { useAuth } from '../auth/AuthContext';
 import { useI18n } from '../i18n/i18nContext';
-import './Layout.css';
+import './Layout.scss';
 
 export interface AppLayoutProps {
   currentTab: string;
@@ -47,7 +48,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
     document.documentElement.setAttribute('data-theme', newTheme);
   };
 
-  // 5 Phân nhóm nghiệp vụ chuẩn Enterprise SaaS TMS
+  // 10 Phân nhóm nghiệp vụ chuẩn Enterprise SaaS TMS
   const navGroups: NavGroup[] = [
     {
       groupName: 'TỔNG QUAN',
@@ -56,17 +57,31 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
       ],
     },
     {
-      groupName: 'VẬN HÀNH & ĐIỀU ĐỘ',
+      groupName: 'KINH DOANH & DỊCH VỤ',
       items: [
-        { id: 'orders', label: t('nav.orders') || 'Đơn hàng vận tải', icon: <IconFileText size={16} />, badge: '12' },
-        { id: 'dispatch', label: t('nav.dispatch') || 'Bàn điều độ gom chuyến', icon: <IconSliders size={16} />, badge: 'Mới' },
-        { id: 'fleet-map', label: t('nav.fleetMap') || 'Bản đồ giám sát xe', icon: <IconMapPin size={16} /> },
-        { id: 'axle-load', label: t('nav.axleLoad') || 'Kiểm soát tải trọng trục', icon: <IconTruck size={16} /> },
+        { id: 'commerce', label: t('nav.commerce') || 'Kinh doanh & Dịch vụ', icon: <IconBuilding size={16} /> },
       ],
     },
     {
-      groupName: 'AN TOÀN & GIÁM SÁT IOT',
+      groupName: 'VẬN HÀNH & CHUYẾN VẬN',
       items: [
+        { id: 'orders', label: t('nav.orders') || 'Đơn hàng vận tải', icon: <IconFileText size={16} />, badge: '12' },
+        { id: 'dispatch', label: t('nav.dispatch') || 'Bàn điều độ gom chuyến', icon: <IconSliders size={16} />, badge: 'Mới' },
+        { id: 'operations', label: t('nav.operations') || 'Kế hoạch & Tối ưu tuyến', icon: <IconMapPin size={16} /> },
+        { id: 'trips', label: t('nav.trips') || 'Chuyến vận', icon: <IconFileText size={16} /> },
+        { id: 'fleet-map', label: t('nav.fleetMap') || 'Bản đồ giám sát xe', icon: <IconMapPin size={16} /> },
+      ],
+    },
+    {
+      groupName: 'GIAO NHẬN & HÀNG HÓA',
+      items: [
+        { id: 'delivery', label: t('nav.delivery') || 'Giao nhận & Hàng hóa', icon: <IconFileText size={16} /> },
+      ],
+    },
+    {
+      groupName: 'AN TOÀN & SỰ CỐ',
+      items: [
+        { id: 'safety', label: t('nav.safety') || 'An toàn & Sự cố', icon: <IconShield size={16} /> },
         { id: 'telematics', label: t('nav.telematics') || 'Chuỗi lạnh & Lốp TPMS', icon: <IconRadio size={16} />, badge: 'Cảnh báo' },
         { id: 'hos-detention', label: t('nav.hosDetention') || 'Giờ lái HOS & Dừng chờ', icon: <IconClock size={16} /> },
         { id: 'regulations', label: t('nav.regulations') || 'Luật & Giờ cấm tải', icon: <IconSliders size={16} /> },
@@ -75,19 +90,38 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
     {
       groupName: 'ĐỘI XE & TÀI SẢN',
       items: [
+        { id: 'fleet', label: t('nav.fleet') || 'Đội xe & Tài sản nâng cao', icon: <IconTruck size={16} /> },
         { id: 'vehicles', label: t('nav.vehicles') || 'Hồ sơ Xe & Rơ-moóc', icon: <IconTruck size={16} /> },
         { id: 'drivers', label: t('nav.drivers') || 'Danh sách Tài xế', icon: <IconUser size={16} /> },
+        { id: 'driver', label: t('nav.driver') || 'Tài xế & Nhân sự vận tải', icon: <IconUser size={16} /> },
         { id: 'fuel', label: t('nav.fuel') || 'Nhiên liệu & Bảo dưỡng', icon: <IconSliders size={16} /> },
+        { id: 'axle-load', label: t('nav.axleLoad') || 'Kiểm soát tải trọng trục', icon: <IconTruck size={16} /> },
       ],
     },
     {
-      groupName: 'TÀI CHÍNH & KHÁCH HÀNG',
+      groupName: 'ĐỐI TÁC VẬN TẢI',
       items: [
+        { id: 'partners', label: t('nav.partners') || 'Nhà cung cấp & Đối tác', icon: <IconBuilding size={16} /> },
+      ],
+    },
+    {
+      groupName: 'TÀI CHÍNH & KẾ TOÁN',
+      items: [
+        { id: 'finance', label: t('nav.finance') || 'Tài chính & Kế toán vận tải', icon: <IconFileText size={16} /> },
         { id: 'customers', label: t('nav.customers') || 'Khách hàng & Chủ hàng', icon: <IconBuilding size={16} /> },
         { id: 'vetc', label: t('nav.vetc') || 'Đối soát Trạm BOT', icon: <IconSliders size={16} /> },
         { id: 'invoices', label: t('nav.invoices') || 'Hóa đơn & Doanh thu', icon: <IconFileText size={16} /> },
         { id: 'pnl', label: t('nav.pnl') || 'Lãi lỗ theo Chuyến (P&L)', icon: <IconFileText size={16} /> },
         { id: 'subscriptions', label: t('nav.subscriptions') || 'Đa thuê bao & Gói cước', icon: <IconBuilding size={16} /> },
+      ],
+    },
+    {
+      groupName: 'QUẢN TRỊ HỆ THỐNG',
+      items: [
+        { id: 'admin', label: t('nav.admin') || 'Quản trị hệ thống', icon: <IconShield size={16} /> },
+        { id: 'users', label: t('nav.users') || 'Người dùng & Phân quyền', icon: <IconUser size={16} /> },
+        { id: 'audit', label: t('nav.audit') || 'Nhật ký kiểm toán', icon: <IconFileText size={16} /> },
+        { id: 'settings', label: t('nav.settings') || 'Cấu hình hệ thống', icon: <IconSliders size={16} /> },
       ],
     },
   ];

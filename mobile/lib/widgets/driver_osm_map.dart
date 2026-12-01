@@ -79,15 +79,15 @@ class DriverOsmMap extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                       decoration: BoxDecoration(
-                        color: Colors.blue[700],
+                        color: VDBusColors.info[700],
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text(
                         'Điểm lấy',
-                        style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                        style: TextStyle(color: VDBusColors.onPrimary, fontSize: 9, fontWeight: FontWeight.bold),
                       ),
                     ),
-                    const Icon(Icons.location_on, color: Colors.blue, size: 20),
+                    const Icon(Icons.location_on, color: VDBusColors.info, size: 20),
                   ],
                 ),
               ),
@@ -103,15 +103,15 @@ class DriverOsmMap extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                       decoration: BoxDecoration(
-                        color: Colors.purple[700],
+                        color: VDBusColors.purple[700],
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text(
                         'Điểm giao',
-                        style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                        style: TextStyle(color: VDBusColors.onPrimary, fontSize: 9, fontWeight: FontWeight.bold),
                       ),
                     ),
-                    const Icon(Icons.flag, color: Colors.purple, size: 20),
+                    const Icon(Icons.flag, color: VDBusColors.purple, size: 20),
                   ],
                 ),
               ),
@@ -127,16 +127,16 @@ class DriverOsmMap extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isMoving ? VDBusColors.successText : Colors.grey[700],
+                        color: isMoving ? VDBusColors.successText : VDBusColors.textMuted[700],
                         borderRadius: BorderRadius.circular(4),
                         boxShadow: const [
-                          BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2)),
+                          BoxShadow(color: VDBusColors.shadowMd, blurRadius: 4, offset: Offset(0, 2)),
                         ],
                       ),
                       child: Text(
                         licensePlate,
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: VDBusColors.onPrimary,
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                           fontFamily: 'monospace',
@@ -150,16 +150,16 @@ class DriverOsmMap extends StatelessWidget {
                         width: 28,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: isMoving ? VDBusColors.successText : Colors.grey[800],
+                          color: isMoving ? VDBusColors.successText : VDBusColors.textMuted[800],
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(color: VDBusColors.onPrimary, width: 2),
                           boxShadow: const [
-                            BoxShadow(color: Colors.black38, blurRadius: 4, offset: Offset(0, 2)),
+                            BoxShadow(color: VDBusColors.shadowMd, blurRadius: 4, offset: Offset(0, 2)),
                           ],
                         ),
                         child: const Icon(
                           Icons.navigation,
-                          color: Colors.white,
+                          color: VDBusColors.onPrimary,
                           size: 16,
                         ),
                       ),

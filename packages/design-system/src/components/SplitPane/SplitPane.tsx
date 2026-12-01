@@ -1,5 +1,5 @@
 import React from 'react';
-import './SplitPane.css';
+import './SplitPane.scss';
 
 export interface SplitPaneProps {
   left: React.ReactNode;

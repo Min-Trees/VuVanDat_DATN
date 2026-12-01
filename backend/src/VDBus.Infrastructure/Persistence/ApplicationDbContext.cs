@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using VDBus.Application.Common.Interfaces;
+using VDBus.Domain.Common;
 using VDBus.Domain.Entities;
 using VDBus.Infrastructure.Persistence.Interceptors;
 
@@ -48,6 +49,103 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<VehicleDocument> VehicleDocuments => Set<VehicleDocument>();
     public DbSet<SubscriptionPlan> SubscriptionPlans => Set<SubscriptionPlan>();
     public DbSet<TenantMeteringRecord> TenantMeteringRecords => Set<TenantMeteringRecord>();
+
+    // Phase 4 - Kinh doanh & Quang ly dich vu (CRM, bao gia, hop dong)
+    public DbSet<Lead> Leads => Set<Lead>();
+    public DbSet<LeadActivity> LeadActivities => Set<LeadActivity>();
+    public DbSet<TransportRequest> TransportRequests => Set<TransportRequest>();
+    public DbSet<Quotation> Quotations => Set<Quotation>();
+    public DbSet<TransportContract> TransportContracts => Set<TransportContract>();
+    public DbSet<ContractAmendment> ContractAmendments => Set<ContractAmendment>();
+    public DbSet<ServicePrice> ServicePrices => Set<ServicePrice>();
+    public DbSet<Surcharge> Surcharges => Set<Surcharge>();
+    public DbSet<DiscountPolicy> DiscountPolicies => Set<DiscountPolicy>();
+    public DbSet<ServiceLevelAgreement> ServiceLevelAgreements => Set<ServiceLevelAgreement>();
+    public DbSet<SlaPerformanceMetric> SlaPerformanceMetrics => Set<SlaPerformanceMetric>();
+
+    // Phase 4 - Van hanh chuyen (ke hoach, toi uu, ghep don, da chang)
+    public DbSet<TransportPlan> TransportPlans => Set<TransportPlan>();
+    public DbSet<RouteOptimization> RouteOptimizations => Set<RouteOptimization>();
+    public DbSet<DeliveryStop> DeliveryStops => Set<DeliveryStop>();
+    public DbSet<ConsolidationGroup> ConsolidationGroups => Set<ConsolidationGroup>();
+    public DbSet<ConsolidationItem> ConsolidationItems => Set<ConsolidationItem>();
+    public DbSet<TripHistory> TripHistories => Set<TripHistory>();
+    public DbSet<BackhaulOpportunity> BackhaulOpportunities => Set<BackhaulOpportunity>();
+    public DbSet<MultiLegShipment> MultiLegShipments => Set<MultiLegShipment>();
+    public DbSet<MultiLegShipmentLeg> MultiLegShipmentLegs => Set<MultiLegShipmentLeg>();
+
+    // Phase 4 - Giao nhan & hang hoa
+    public DbSet<Waybill> Waybills => Set<Waybill>();
+    public DbSet<DeliveryNote> DeliveryNotes => Set<DeliveryNote>();
+    public DbSet<ElectronicSignature> ElectronicSignatures => Set<ElectronicSignature>();
+    public DbSet<PackageCode> PackageCodes => Set<PackageCode>();
+    public DbSet<PackageItem> PackageItems => Set<PackageItem>();
+    public DbSet<ReturnGoods> ReturnGoods => Set<ReturnGoods>();
+    public DbSet<CargoIncident> CargoIncidents => Set<CargoIncident>();
+    public DbSet<CodTransaction> CodTransactions => Set<CodTransaction>();
+    public DbSet<TransitWarehouse> TransitWarehouses => Set<TransitWarehouse>();
+    public DbSet<WarehouseTransaction> WarehouseTransactions => Set<WarehouseTransaction>();
+
+    // Phase 4 - Doi xe & tai san nang cao
+    public DbSet<AssetDocument> AssetDocuments => Set<AssetDocument>();
+    public DbSet<TrailerUnit> TrailerUnits => Set<TrailerUnit>();
+    public DbSet<TireRecord> TireRecords => Set<TireRecord>();
+    public DbSet<SparePart> SpareParts => Set<SparePart>();
+    public DbSet<VehicleChecklist> VehicleChecklists => Set<VehicleChecklist>();
+    public DbSet<ChecklistItem> ChecklistItems => Set<ChecklistItem>();
+    public DbSet<AssetDepreciation> AssetDepreciations => Set<AssetDepreciation>();
+    public DbSet<LeasedVehicle> LeasedVehicles => Set<LeasedVehicle>();
+    public DbSet<VehicleAvailabilitySchedule> VehicleAvailabilitySchedules => Set<VehicleAvailabilitySchedule>();
+
+    // Phase 4 - Tai xe & nhan su van tai
+    public DbSet<DriverShift> DriverShifts => Set<DriverShift>();
+    public DbSet<DriverAttendance> DriverAttendances => Set<DriverAttendance>();
+    public DbSet<DriverPayroll> DriverPayrolls => Set<DriverPayroll>();
+    public DbSet<DriverAdvance> DriverAdvances => Set<DriverAdvance>();
+    public DbSet<DriverKpi> DriverKpis => Set<DriverKpi>();
+    public DbSet<DriverViolation> DriverViolations => Set<DriverViolation>();
+    public DbSet<DriverRanking> DriverRankings => Set<DriverRanking>();
+
+    // Phase 4 - An toan & su co
+    public DbSet<SafetyAlert> SafetyAlerts => Set<SafetyAlert>();
+    public DbSet<DrivingBehaviorEvent> DrivingBehaviorEvents => Set<DrivingBehaviorEvent>();
+    public DbSet<AccidentReport> AccidentReports => Set<AccidentReport>();
+    public DbSet<InsurancePolicy> InsurancePolicies => Set<InsurancePolicy>();
+    public DbSet<SosRequest> SosRequests => Set<SosRequest>();
+    public DbSet<TripRiskAssessment> TripRiskAssessments => Set<TripRiskAssessment>();
+    public DbSet<IncidentWorkflow> IncidentWorkflows => Set<IncidentWorkflow>();
+    public DbSet<IncidentWorkflowLog> IncidentWorkflowLogs => Set<IncidentWorkflowLog>();
+
+    // Phase 4 - Nha cung cap & doi tac
+    public DbSet<TransportPartner> TransportPartners => Set<TransportPartner>();
+    public DbSet<PartnerContract> PartnerContracts => Set<PartnerContract>();
+    public DbSet<SubcontractOrder> SubcontractOrders => Set<SubcontractOrder>();
+    public DbSet<PartnerCapability> PartnerCapabilities => Set<PartnerCapability>();
+    public DbSet<PartnerReconciliation> PartnerReconciliations => Set<PartnerReconciliation>();
+    public DbSet<PartnerPayable> PartnerPayables => Set<PartnerPayable>();
+    public DbSet<PartnerEvaluation> PartnerEvaluations => Set<PartnerEvaluation>();
+
+    // Phase 4 - Tai chinh van tai
+    public DbSet<Receivable> Receivables => Set<Receivable>();
+    public DbSet<CashVoucher> CashVouchers => Set<CashVoucher>();
+    public DbSet<TripSettlement> TripSettlements => Set<TripSettlement>();
+    public DbSet<CostNorm> CostNorms => Set<CostNorm>();
+    public DbSet<OperatingBudget> OperatingBudgets => Set<OperatingBudget>();
+    public DbSet<ProfitAnalysis> ProfitAnalyses => Set<ProfitAnalysis>();
+
+    // Phase 4 - Quan tri he thong
+    public DbSet<OrganizationUnit> OrganizationUnits => Set<OrganizationUnit>();
+    public DbSet<ApprovalWorkflow> ApprovalWorkflows => Set<ApprovalWorkflow>();
+    public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
+    public DbSet<CommonCatalog> CommonCatalogs => Set<CommonCatalog>();
+    public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
+    public DbSet<IntegrationConfig> IntegrationConfigs => Set<IntegrationConfig>();
+    public DbSet<BackupRecord> BackupRecords => Set<BackupRecord>();
+    public DbSet<BusinessRule> BusinessRules => Set<BusinessRule>();
+    public DbSet<DataScopeAssignment> DataScopeAssignments => Set<DataScopeAssignment>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
@@ -355,6 +453,900 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(tmr => tmr.StorageUsedMb).HasPrecision(18, 2);
             b.HasIndex(tmr => new { tmr.TenantId, tmr.MeteredAtUtc });
             b.HasQueryFilter(tmr => !_currentTenantService.TenantId.HasValue || tmr.TenantId == _currentTenantService.TenantId.Value);
+        });
+
+        // ================================================================
+        // PHASE 4 - KINH DOANH & QUANG LY DICH VU
+        // ================================================================
+        ConfigureCommerceEntities(modelBuilder);
+        ConfigureOperationsEntities(modelBuilder);
+        ConfigureDeliveryEntities(modelBuilder);
+        ConfigureFleetEntities(modelBuilder);
+        ConfigureDriverEntities(modelBuilder);
+        ConfigureSafetyEntities(modelBuilder);
+        ConfigurePartnerEntities(modelBuilder);
+        ConfigureFinanceEntities(modelBuilder);
+        ConfigureAdminEntities(modelBuilder);
+    }
+
+    // Helper: tao query filter tu dong cho moi entity ITenantEntity
+    private void ApplyTenantFilter<TEntity>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> b)
+        where TEntity : class, ITenantEntity
+    {
+        b.HasQueryFilter(e => !_currentTenantService.TenantId.HasValue || e.TenantId == _currentTenantService.TenantId.Value);
+    }
+
+    private void ConfigureCommerceEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Lead>(b =>
+        {
+            b.HasKey(l => l.Id);
+            b.Property(l => l.CompanyName).IsRequired().HasMaxLength(200);
+            b.Property(l => l.EstimatedValueVnd).HasPrecision(18, 2);
+            b.Property(l => l.MonthlyVolumeTon).HasPrecision(18, 2);
+            b.HasIndex(l => new { l.TenantId, l.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<LeadActivity>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Title).IsRequired().HasMaxLength(200);
+            b.HasIndex(a => new { a.TenantId, a.LeadId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TransportRequest>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.RequestCode).IsRequired().HasMaxLength(50);
+            b.Property(r => r.WeightKg).HasPrecision(18, 2);
+            b.Property(r => r.VolumeCbm).HasPrecision(18, 2);
+            b.Property(r => r.CodAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(r => new { r.TenantId, r.RequestCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<Quotation>(b =>
+        {
+            b.HasKey(q => q.Id);
+            b.Property(q => q.QuotationCode).IsRequired().HasMaxLength(50);
+            b.Property(q => q.FreightAmountVnd).HasPrecision(18, 2);
+            b.Property(q => q.SurchargeAmountVnd).HasPrecision(18, 2);
+            b.Property(q => q.DiscountAmountVnd).HasPrecision(18, 2);
+            b.Property(q => q.TaxPercent).HasPrecision(5, 2);
+            b.Property(q => q.TaxAmountVnd).HasPrecision(18, 2);
+            b.Property(q => q.TotalAmountVnd).HasPrecision(18, 2);
+            b.Property(q => q.DistanceKm).HasPrecision(18, 2);
+            b.Property(q => q.WeightKg).HasPrecision(18, 2);
+            b.Property(q => q.VolumeCbm).HasPrecision(18, 2);
+            b.HasIndex(q => new { q.TenantId, q.QuotationCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TransportContract>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.ContractCode).IsRequired().HasMaxLength(50);
+            b.Property(c => c.RateAmountVnd).HasPrecision(18, 2);
+            b.Property(c => c.DiscountPercent).HasPrecision(5, 2);
+            b.Property(c => c.CreditLimitVnd).HasPrecision(18, 2);
+            b.HasIndex(c => new { c.TenantId, c.ContractCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ContractAmendment>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Title).IsRequired().HasMaxLength(200);
+            b.Property(a => a.NewRateAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(a => new { a.TenantId, a.ContractId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ServicePrice>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.PriceCode).IsRequired().HasMaxLength(50);
+            b.Property(p => p.Name).IsRequired().HasMaxLength(200);
+            b.Property(p => p.BaseAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.PerKmAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.PerKgAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.PerTripAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.MinChargeAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.PriceCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<Surcharge>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.SurchargeCode).IsRequired().HasMaxLength(50);
+            b.Property(s => s.Name).IsRequired().HasMaxLength(200);
+            b.Property(s => s.RateAmountVnd).HasPrecision(18, 2);
+            b.Property(s => s.FreeThreshold).HasPrecision(18, 2);
+            b.Property(s => s.AmountVnd).HasPrecision(18, 2);
+            b.Property(s => s.Quantity).HasPrecision(18, 2);
+            b.HasIndex(s => new { s.TenantId, s.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DiscountPolicy>(b =>
+        {
+            b.HasKey(d => d.Id);
+            b.Property(d => d.PolicyCode).IsRequired().HasMaxLength(50);
+            b.Property(d => d.Name).IsRequired().HasMaxLength(200);
+            b.Property(d => d.DiscountPercent).HasPrecision(5, 2);
+            b.Property(d => d.DiscountAmountVnd).HasPrecision(18, 2);
+            b.Property(d => d.MinVolumeTon).HasPrecision(18, 2);
+            b.Property(d => d.MaxVolumeTon).HasPrecision(18, 2);
+            b.HasIndex(d => new { d.TenantId, d.PolicyCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ServiceLevelAgreement>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.SlaCode).IsRequired().HasMaxLength(50);
+            b.Property(s => s.Name).IsRequired().HasMaxLength(200);
+            b.Property(s => s.DeliveryTimeCommitmentHours).HasPrecision(18, 2);
+            b.Property(s => s.OnTimeDeliveryRatePercent).HasPrecision(5, 2);
+            b.Property(s => s.DamageRateCommitmentPercent).HasPrecision(5, 2);
+            b.Property(s => s.ResponseTimeMinutes).HasPrecision(18, 2);
+            b.Property(s => s.PenaltyAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(s => new { s.TenantId, s.SlaCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<SlaPerformanceMetric>(b =>
+        {
+            b.HasKey(m => m.Id);
+            b.Property(m => m.ActualOnTimeRatePercent).HasPrecision(5, 2);
+            b.Property(m => m.ActualDamageRatePercent).HasPrecision(5, 2);
+            b.Property(m => m.AverageResponseMinutes).HasPrecision(18, 2);
+            b.Property(m => m.AverageDelayMinutes).HasPrecision(18, 2);
+            b.Property(m => m.PenaltyAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(m => new { m.TenantId, m.SlaId });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigureOperationsEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<TransportPlan>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.PlanCode).IsRequired().HasMaxLength(50);
+            b.Property(p => p.Name).IsRequired().HasMaxLength(200);
+            b.Property(p => p.PlannedDistanceKm).HasPrecision(18, 2);
+            b.Property(p => p.ActualDistanceKm).HasPrecision(18, 2);
+            b.Property(p => p.PlannedRevenueVnd).HasPrecision(18, 2);
+            b.Property(p => p.PlannedCostVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.PlanCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<RouteOptimization>(b =>
+        {
+            b.HasKey(o => o.Id);
+            b.Property(o => o.OptimizationCode).IsRequired().HasMaxLength(50);
+            b.Property(o => o.OriginalDistanceKm).HasPrecision(18, 2);
+            b.Property(o => o.OptimizedDistanceKm).HasPrecision(18, 2);
+            b.Property(o => o.SavedDistanceKm).HasPrecision(18, 2);
+            b.Property(o => o.OriginalDurationMinutes).HasPrecision(18, 2);
+            b.Property(o => o.OptimizedDurationMinutes).HasPrecision(18, 2);
+            b.Property(o => o.SavedDurationMinutes).HasPrecision(18, 2);
+            b.Property(o => o.OriginalCostVnd).HasPrecision(18, 2);
+            b.Property(o => o.OptimizedCostVnd).HasPrecision(18, 2);
+            b.Property(o => o.SavedCostVnd).HasPrecision(18, 2);
+            b.HasIndex(o => new { o.TenantId, o.TripId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DeliveryStop>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.StopCode).IsRequired().HasMaxLength(50);
+            b.Property(s => s.WaitingMinutes).HasPrecision(18, 2);
+            b.Property(s => s.ConfidencePercent).HasPrecision(5, 2);
+            b.HasIndex(s => new { s.TenantId, s.TripId, s.SequenceOrder });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ConsolidationGroup>(b =>
+        {
+            b.HasKey(g => g.Id);
+            b.Property(g => g.GroupCode).IsRequired().HasMaxLength(50);
+            b.Property(g => g.TotalWeightKg).HasPrecision(18, 2);
+            b.Property(g => g.TotalVolumeCbm).HasPrecision(18, 2);
+            b.Property(g => g.TotalDistanceKm).HasPrecision(18, 2);
+            b.Property(g => g.CapacityUtilizationPercent).HasPrecision(5, 2);
+            b.HasIndex(g => new { g.TenantId, g.GroupCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ConsolidationItem>(b =>
+        {
+            b.HasKey(i => i.Id);
+            b.Property(i => i.WeightKg).HasPrecision(18, 2);
+            b.Property(i => i.VolumeCbm).HasPrecision(18, 2);
+            b.HasIndex(i => new { i.TenantId, i.GroupId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TripHistory>(b =>
+        {
+            b.HasKey(h => h.Id);
+            b.Property(h => h.DistanceSinceLastKm).HasPrecision(18, 2);
+            b.Property(h => h.FuelUsedLitre).HasPrecision(18, 2);
+            b.HasIndex(h => new { h.TenantId, h.TripId, h.OccurredAtUtc });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<BackhaulOpportunity>(b =>
+        {
+            b.HasKey(o => o.Id);
+            b.Property(o => o.DistanceKm).HasPrecision(18, 2);
+            b.Property(o => o.EstimatedRevenueVnd).HasPrecision(18, 2);
+            b.Property(o => o.EmptyDistanceKm).HasPrecision(18, 2);
+            b.Property(o => o.EmptyCostVnd).HasPrecision(18, 2);
+            b.Property(o => o.MatchScore).HasPrecision(5, 2);
+            b.HasIndex(o => new { o.TenantId, o.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<MultiLegShipment>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.ShipmentCode).IsRequired().HasMaxLength(50);
+            b.Property(s => s.TotalWeightKg).HasPrecision(18, 2);
+            b.Property(s => s.TotalDistanceKm).HasPrecision(18, 2);
+            b.HasIndex(s => new { s.TenantId, s.ShipmentCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<MultiLegShipmentLeg>(b =>
+        {
+            b.HasKey(l => l.Id);
+            b.Property(l => l.DistanceKm).HasPrecision(18, 2);
+            b.HasIndex(l => new { l.TenantId, l.ShipmentId, l.LegIndex });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigureDeliveryEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Waybill>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.WaybillCode).IsRequired().HasMaxLength(50);
+            b.Property(w => w.TotalWeightKg).HasPrecision(18, 2);
+            b.Property(w => w.TotalVolumeCbm).HasPrecision(18, 2);
+            b.Property(w => w.DistanceKm).HasPrecision(18, 2);
+            b.Property(w => w.FreightAmountVnd).HasPrecision(18, 2);
+            b.Property(w => w.CodAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(w => new { w.TenantId, w.WaybillCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DeliveryNote>(b =>
+        {
+            b.HasKey(n => n.Id);
+            b.Property(n => n.NoteCode).IsRequired().HasMaxLength(50);
+            b.Property(n => n.TotalWeightKg).HasPrecision(18, 2);
+            b.HasIndex(n => new { n.TenantId, n.NoteCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ElectronicSignature>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.HashSha256).HasMaxLength(100);
+            b.HasIndex(s => new { s.TenantId, s.SignerName });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PackageCode>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.CodeValue).IsRequired().HasMaxLength(100);
+            b.HasIndex(c => new { c.TenantId, c.CodeValue }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PackageItem>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.WeightKg).HasPrecision(18, 2);
+            b.Property(p => p.VolumeCbm).HasPrecision(18, 2);
+            b.Property(p => p.LengthCm).HasPrecision(18, 2);
+            b.Property(p => p.WidthCm).HasPrecision(18, 2);
+            b.Property(p => p.HeightCm).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.WaybillId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ReturnGoods>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.ReturnCode).IsRequired().HasMaxLength(50);
+            b.Property(r => r.WeightKg).HasPrecision(18, 2);
+            b.Property(r => r.RefundAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(r => new { r.TenantId, r.ReturnCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<CargoIncident>(b =>
+        {
+            b.HasKey(i => i.Id);
+            b.Property(i => i.IncidentCode).IsRequired().HasMaxLength(50);
+            b.Property(i => i.AffectedWeightKg).HasPrecision(18, 2);
+            b.Property(i => i.AffectedValueVnd).HasPrecision(18, 2);
+            b.Property(i => i.ClaimAmountVnd).HasPrecision(18, 2);
+            b.Property(i => i.CompensatedAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(i => new { i.TenantId, i.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<CodTransaction>(b =>
+        {
+            b.HasKey(t => t.Id);
+            b.Property(t => t.TransactionCode).IsRequired().HasMaxLength(50);
+            b.Property(t => t.AmountVnd).HasPrecision(18, 2);
+            b.Property(t => t.FeeAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(t => new { t.TenantId, t.TransactionCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TransitWarehouse>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.WarehouseCode).IsRequired().HasMaxLength(50);
+            b.Property(w => w.Name).IsRequired().HasMaxLength(200);
+            b.Property(w => w.CapacityCbm).HasPrecision(18, 2);
+            b.Property(w => w.UsedCapacityCbm).HasPrecision(18, 2);
+            b.HasIndex(w => new { w.TenantId, w.WarehouseCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<WarehouseTransaction>(b =>
+        {
+            b.HasKey(t => t.Id);
+            b.Property(t => t.WeightKg).HasPrecision(18, 2);
+            b.Property(t => t.VolumeCbm).HasPrecision(18, 2);
+            b.HasIndex(t => new { t.TenantId, t.WarehouseId });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigureFleetEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AssetDocument>(b =>
+        {
+            b.HasKey(d => d.Id);
+            b.Property(d => d.DocumentNumber).IsRequired().HasMaxLength(100);
+            b.Property(d => d.PremiumAmountVnd).HasPrecision(18, 2);
+            b.Property(d => d.CoverageAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(d => new { d.TenantId, d.VehicleId, d.ExpiryDate });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TrailerUnit>(b =>
+        {
+            b.HasKey(t => t.Id);
+            b.Property(t => t.LicensePlate).IsRequired().HasMaxLength(20);
+            b.Property(t => t.MaxPayloadKg).HasPrecision(18, 2);
+            b.Property(t => t.CargoVolumeCbm).HasPrecision(18, 2);
+            b.Property(t => t.LengthM).HasPrecision(18, 2);
+            b.HasIndex(t => new { t.TenantId, t.LicensePlate }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TireRecord>(b =>
+        {
+            b.HasKey(t => t.Id);
+            b.Property(t => t.TreadDepthMm).HasPrecision(18, 2);
+            b.Property(t => t.MinTreadDepthMm).HasPrecision(18, 2);
+            b.HasIndex(t => new { t.TenantId, t.VehicleId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<SparePart>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.PartCode).IsRequired().HasMaxLength(50);
+            b.Property(p => p.Name).IsRequired().HasMaxLength(200);
+            b.Property(p => p.UnitPriceVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.PartCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<VehicleChecklist>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.CompletionPercent).HasPrecision(5, 2);
+            b.HasIndex(c => new { c.TenantId, c.VehicleId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ChecklistItem>(b =>
+        {
+            b.HasKey(i => i.Id);
+            b.Property(i => i.Title).IsRequired().HasMaxLength(200);
+            b.HasIndex(i => new { i.TenantId, i.ChecklistId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<AssetDepreciation>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.PurchasePriceVnd).HasPrecision(18, 2);
+            b.Property(a => a.ResidualValueVnd).HasPrecision(18, 2);
+            b.Property(a => a.AccumulatedDepreciationVnd).HasPrecision(18, 2);
+            b.Property(a => a.BookValueVnd).HasPrecision(18, 2);
+            b.Property(a => a.AnnualDepreciationVnd).HasPrecision(18, 2);
+            b.HasIndex(a => new { a.TenantId, a.VehicleId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<LeasedVehicle>(b =>
+        {
+            b.HasKey(l => l.Id);
+            b.Property(l => l.MonthlyFeeVnd).HasPrecision(18, 2);
+            b.Property(l => l.DepositAmountVnd).HasPrecision(18, 2);
+            b.Property(l => l.TotalContractValueVnd).HasPrecision(18, 2);
+            b.HasIndex(l => new { l.TenantId, l.VehicleId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<VehicleAvailabilitySchedule>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.HasIndex(s => new { s.TenantId, s.VehicleId });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigureDriverEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<DriverShift>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.PlannedHours).HasPrecision(18, 2);
+            b.Property(s => s.ActualHours).HasPrecision(18, 2);
+            b.HasIndex(s => new { s.TenantId, s.DriverId, s.ShiftStartUtc });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DriverAttendance>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.WorkedHours).HasPrecision(18, 2);
+            b.Property(a => a.WorkedMinutes).HasPrecision(18, 2);
+            b.Property(a => a.DrivenKm).HasPrecision(18, 2);
+            b.Property(a => a.OvertimeMinutes).HasPrecision(18, 2);
+            b.HasIndex(a => new { a.TenantId, a.DriverId, a.WorkDate });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DriverPayroll>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.TotalDistanceKm).HasPrecision(18, 2);
+            b.Property(p => p.TotalRevenueVnd).HasPrecision(18, 2);
+            b.Property(p => p.BaseSalaryVnd).HasPrecision(18, 2);
+            b.Property(p => p.PerTripBonusVnd).HasPrecision(18, 2);
+            b.Property(p => p.PerKmBonusVnd).HasPrecision(18, 2);
+            b.Property(p => p.RevenueBonusVnd).HasPrecision(18, 2);
+            b.Property(p => p.SafetyBonusVnd).HasPrecision(18, 2);
+            b.Property(p => p.FuelBonusVnd).HasPrecision(18, 2);
+            b.Property(p => p.OvertimeAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.DeductionAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.GrossPayVnd).HasPrecision(18, 2);
+            b.Property(p => p.NetPayVnd).HasPrecision(18, 2);
+            b.Property(p => p.AdvanceDeductionVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.DriverId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DriverAdvance>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.AmountVnd).HasPrecision(18, 2);
+            b.Property(a => a.SettledAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(a => new { a.TenantId, a.DriverId, a.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DriverKpi>(b =>
+        {
+            b.HasKey(k => k.Id);
+            b.Property(k => k.OnTimeRatePercent).HasPrecision(5, 2);
+            b.Property(k => k.SafetyScore).HasPrecision(5, 2);
+            b.Property(k => k.FuelEfficiencyScore).HasPrecision(5, 2);
+            b.Property(k => k.CustomerRatingScore).HasPrecision(5, 2);
+            b.Property(k => k.ComplianceScore).HasPrecision(5, 2);
+            b.Property(k => k.OverallScore).HasPrecision(5, 2);
+            b.Property(k => k.TotalKm).HasPrecision(18, 2);
+            b.Property(k => k.ActualFuelLitre).HasPrecision(18, 2);
+            b.Property(k => k.AverageSpeedKph).HasPrecision(18, 2);
+            b.Property(k => k.IncentiveAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(k => new { k.TenantId, k.DriverId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DriverViolation>(b =>
+        {
+            b.HasKey(v => v.Id);
+            b.Property(v => v.FineAmountVnd).HasPrecision(18, 2);
+            b.Property(v => v.DeductionAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(v => new { v.TenantId, v.DriverId, v.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DriverRanking>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.TotalScore).HasPrecision(5, 2);
+            b.Property(r => r.PreviousRankPosition).HasPrecision(18, 2);
+            b.Property(r => r.OnTimeRatePercent).HasPrecision(5, 2);
+            b.Property(r => r.SafetyScore).HasPrecision(5, 2);
+            b.Property(r => r.CustomerRatingScore).HasPrecision(5, 2);
+            b.HasIndex(r => new { r.TenantId, r.DriverId });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigureSafetyEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<SafetyAlert>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.AlertCode).IsRequired().HasMaxLength(50);
+            b.Property(a => a.Value).HasPrecision(18, 4);
+            b.Property(a => a.Threshold).HasPrecision(18, 4);
+            b.HasIndex(a => new { a.TenantId, a.Status, a.Severity });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DrivingBehaviorEvent>(b =>
+        {
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Value).HasPrecision(18, 4);
+            b.Property(e => e.Threshold).HasPrecision(18, 4);
+            b.Property(e => e.FineAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(e => new { e.TenantId, e.VehicleId, e.OccurredAtUtc });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<AccidentReport>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.AccidentCode).IsRequired().HasMaxLength(50);
+            b.Property(r => r.VehicleDamageAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.CargoDamageAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.ThirdPartyDamageAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.TotalDamageAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(r => new { r.TenantId, r.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<InsurancePolicy>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.PolicyNumber).IsRequired().HasMaxLength(100);
+            b.Property(p => p.PremiumAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.CoverageAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.DeductibleAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.PolicyNumber }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<SosRequest>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.RequestCode).IsRequired().HasMaxLength(50);
+            b.HasIndex(r => new { r.TenantId, r.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TripRiskAssessment>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Score).HasPrecision(5, 2);
+            b.Property(a => a.WeatherRiskScore).HasPrecision(5, 2);
+            b.Property(a => a.RouteRiskScore).HasPrecision(5, 2);
+            b.Property(a => a.DriverRiskScore).HasPrecision(5, 2);
+            b.Property(a => a.CargoRiskScore).HasPrecision(5, 2);
+            b.Property(a => a.TrafficRiskScore).HasPrecision(5, 2);
+            b.HasIndex(a => new { a.TenantId, a.TripId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<IncidentWorkflow>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.WorkflowCode).IsRequired().HasMaxLength(50);
+            b.Property(w => w.EscalationLevel).HasPrecision(18, 2);
+            b.HasIndex(w => new { w.TenantId, w.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<IncidentWorkflowLog>(b =>
+        {
+            b.HasKey(l => l.Id);
+            b.HasIndex(l => new { l.TenantId, l.WorkflowId });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigurePartnerEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<TransportPartner>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.PartnerCode).IsRequired().HasMaxLength(50);
+            b.Property(p => p.Name).IsRequired().HasMaxLength(200);
+            b.Property(p => p.CreditLimitVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.PartnerCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PartnerContract>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.ContractCode).IsRequired().HasMaxLength(50);
+            b.Property(c => c.RateAmountVnd).HasPrecision(18, 2);
+            b.Property(c => c.MinimumCommitmentVnd).HasPrecision(18, 2);
+            b.Property(c => c.FuelSurchargePercent).HasPrecision(5, 2);
+            b.HasIndex(c => new { c.TenantId, c.ContractCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<SubcontractOrder>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.SubcontractCode).IsRequired().HasMaxLength(50);
+            b.Property(s => s.DistanceKm).HasPrecision(18, 2);
+            b.Property(s => s.WeightKg).HasPrecision(18, 2);
+            b.Property(s => s.QuotedAmountVnd).HasPrecision(18, 2);
+            b.Property(s => s.ActualAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(s => new { s.TenantId, s.SubcontractCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PartnerCapability>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.MaxPayloadKg).HasPrecision(18, 2);
+            b.Property(c => c.PricePerKmVnd).HasPrecision(18, 2);
+            b.HasIndex(c => new { c.TenantId, c.PartnerId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PartnerReconciliation>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.ReconciliationCode).IsRequired().HasMaxLength(50);
+            b.Property(r => r.TotalDistanceKm).HasPrecision(18, 2);
+            b.Property(r => r.FreightAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.FuelSurchargeVnd).HasPrecision(18, 2);
+            b.Property(r => r.TollAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.DeductionAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.TotalAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.PaidAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.OutstandingAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(r => new { r.TenantId, r.ReconciliationCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PartnerPayable>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.AmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.PaidAmountVnd).HasPrecision(18, 2);
+            b.Property(p => p.OutstandingAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.PartnerId, p.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PartnerEvaluation>(b =>
+        {
+            b.HasKey(e => e.Id);
+            b.Property(e => e.OnTimeRatePercent).HasPrecision(5, 2);
+            b.Property(e => e.SlaScore).HasPrecision(5, 2);
+            b.Property(e => e.QualityScore).HasPrecision(5, 2);
+            b.Property(e => e.PriceCompetitivenessScore).HasPrecision(5, 2);
+            b.Property(e => e.OverallScore).HasPrecision(5, 2);
+            b.HasIndex(e => new { e.TenantId, e.PartnerId });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigureFinanceEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Receivable>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.AmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.PaidAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.OutstandingAmountVnd).HasPrecision(18, 2);
+            b.Property(r => r.InterestAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(r => new { r.TenantId, r.Status, r.DueDateUtc });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<CashVoucher>(b =>
+        {
+            b.HasKey(v => v.Id);
+            b.Property(v => v.VoucherCode).IsRequired().HasMaxLength(50);
+            b.Property(v => v.AmountVnd).HasPrecision(18, 2);
+            b.HasIndex(v => new { v.TenantId, v.VoucherCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TripSettlement>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.SettlementCode).IsRequired().HasMaxLength(50);
+            b.Property(s => s.RevenueVnd).HasPrecision(18, 2);
+            b.Property(s => s.FuelCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.TollCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.LoadingCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.WaitingCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.SubcontractCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.DriverLaborCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.MaintenanceCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.OtherCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.TotalCostVnd).HasPrecision(18, 2);
+            b.Property(s => s.GrossProfitVnd).HasPrecision(18, 2);
+            b.Property(s => s.GrossMarginPercent).HasPrecision(5, 2);
+            b.HasIndex(s => new { s.TenantId, s.TripId }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<CostNorm>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.NormCode).IsRequired().HasMaxLength(50);
+            b.Property(c => c.Name).IsRequired().HasMaxLength(200);
+            b.Property(c => c.AmountVnd).HasPrecision(18, 2);
+            b.Property(c => c.FuelLitrePer100Km).HasPrecision(18, 4);
+            b.Property(c => c.FuelPriceVnd).HasPrecision(18, 2);
+            b.Property(c => c.TollAmountVnd).HasPrecision(18, 2);
+            b.Property(c => c.LoadingAmountVnd).HasPrecision(18, 2);
+            b.Property(c => c.DriverLaborAmountVnd).HasPrecision(18, 2);
+            b.HasIndex(c => new { c.TenantId, c.NormCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<OperatingBudget>(b =>
+        {
+            b.HasKey(bd => bd.Id);
+            b.Property(bd => bd.BudgetCode).IsRequired().HasMaxLength(50);
+            b.Property(bd => bd.Name).IsRequired().HasMaxLength(200);
+            b.Property(bd => bd.PlannedAmountVnd).HasPrecision(18, 2);
+            b.Property(bd => bd.ActualAmountVnd).HasPrecision(18, 2);
+            b.Property(bd => bd.CommittedAmountVnd).HasPrecision(18, 2);
+            b.Property(bd => bd.VarianceAmountVnd).HasPrecision(18, 2);
+            b.Property(bd => bd.VariancePercent).HasPrecision(5, 2);
+            b.HasIndex(bd => new { bd.TenantId, bd.BudgetCode });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ProfitAnalysis>(b =>
+        {
+            b.HasKey(p => p.Id);
+            b.Property(p => p.TotalDistanceKm).HasPrecision(18, 2);
+            b.Property(p => p.RevenueVnd).HasPrecision(18, 2);
+            b.Property(p => p.TotalCostVnd).HasPrecision(18, 2);
+            b.Property(p => p.GrossProfitVnd).HasPrecision(18, 2);
+            b.Property(p => p.GrossMarginPercent).HasPrecision(5, 2);
+            b.Property(p => p.RevenuePerTripVnd).HasPrecision(18, 2);
+            b.Property(p => p.CostPerKmVnd).HasPrecision(18, 2);
+            b.HasIndex(p => new { p.TenantId, p.Dimension, p.DimensionKey });
+            ApplyTenantFilter(b);
+        });
+    }
+
+    private void ConfigureAdminEntities(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<OrganizationUnit>(b =>
+        {
+            b.HasKey(o => o.Id);
+            b.Property(o => o.Code).IsRequired().HasMaxLength(50);
+            b.Property(o => o.Name).IsRequired().HasMaxLength(200);
+            b.HasIndex(o => new { o.TenantId, o.Code }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ApprovalWorkflow>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.WorkflowCode).IsRequired().HasMaxLength(50);
+            b.Property(w => w.Name).IsRequired().HasMaxLength(200);
+            b.Property(w => w.AmountThresholdVnd).HasPrecision(18, 2);
+            b.HasIndex(w => new { w.TenantId, w.WorkflowCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ApprovalRequest>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.RequestCode).IsRequired().HasMaxLength(50);
+            b.Property(r => r.AmountVnd).HasPrecision(18, 2);
+            b.HasIndex(r => new { r.TenantId, r.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<CommonCatalog>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.Code).IsRequired().HasMaxLength(100);
+            b.Property(c => c.Name).IsRequired().HasMaxLength(200);
+            b.Property(c => c.SortOrder).HasPrecision(18, 2);
+            b.HasIndex(c => new { c.TenantId, c.Type, c.Code }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<NotificationMessage>(b =>
+        {
+            b.HasKey(n => n.Id);
+            b.Property(n => n.Title).IsRequired().HasMaxLength(300);
+            b.HasIndex(n => new { n.TenantId, n.Status });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<ApiKey>(b =>
+        {
+            b.HasKey(k => k.Id);
+            b.Property(k => k.KeyName).IsRequired().HasMaxLength(100);
+            b.Property(k => k.KeyValue).IsRequired().HasMaxLength(200);
+            b.Property(k => k.KeyPrefix).IsRequired().HasMaxLength(20);
+            b.HasIndex(k => new { k.TenantId, k.KeyPrefix });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<WebhookEndpoint>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.Name).IsRequired().HasMaxLength(100);
+            b.Property(w => w.Url).IsRequired().HasMaxLength(500);
+            b.HasIndex(w => new { w.TenantId, w.Name });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<IntegrationConfig>(b =>
+        {
+            b.HasKey(i => i.Id);
+            b.Property(i => i.Name).IsRequired().HasMaxLength(100);
+            b.HasIndex(i => new { i.TenantId, i.Name }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<BackupRecord>(b =>
+        {
+            b.HasKey(b => b.Id);
+            b.Property(b => b.BackupCode).IsRequired().HasMaxLength(50);
+            b.HasIndex(b => new { b.TenantId, b.BackupCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<BusinessRule>(b =>
+        {
+            b.HasKey(r => r.Id);
+            b.Property(r => r.RuleCode).IsRequired().HasMaxLength(50);
+            b.Property(r => r.Name).IsRequired().HasMaxLength(200);
+            b.Property(r => r.ThresholdValue).HasPrecision(18, 4);
+            b.HasIndex(r => new { r.TenantId, r.RuleCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DataScopeAssignment>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.HasIndex(s => new { s.TenantId, s.UserId });
+            ApplyTenantFilter(b);
         });
     }
 }

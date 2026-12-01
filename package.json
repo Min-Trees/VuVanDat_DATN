@@ -8,13 +8,21 @@
     "web/*"
   ],
   "scripts": {
-    "lint": "npm run lint --workspaces --if-present && node scripts/lint-enterprise-rules.cjs",
+    "lint": "npm run lint --workspaces --if-present && npm run lint:style && npm run lint:enterprise && npm run lint:i18n",
+    "lint:style": "stylelint \"packages/design-system/src/**/*.scss\" \"web/*/src/**/*.scss\"",
+    "lint:enterprise": "node scripts/lint-enterprise-rules.cjs",
+    "lint:i18n": "node scripts/check-i18n-parity.mjs",
+    "lint:fix": "stylelint --fix \"packages/design-system/src/**/*.scss\" \"web/*/src/**/*.scss\"",
+    "format": "prettier --write \"packages/design-system/src/**/*.{ts,tsx,scss}\" \"web/*/src/**/*.{ts,tsx,scss}\"",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "storybook": "npm run storybook --workspace=@vdbus/design-system"
   },
   "devDependencies": {
-    "prettier": "^3.5.2"
+    "prettier": "^3.5.2",
+    "sass": "^1.83.0",
+    "stylelint": "^16.19.0",
+    "stylelint-config-standard-scss": "^14.0.0"
   }
 }

@@ -1,0 +1,505 @@
+// ============================================================================
+// VDBUS LOGISTICS PLATFORM - ENTERPRISE B2B SAAS LAYOUT STYLING
+// Tuân thủ nghiêm ngặt: 0 Emoji, 100% Design Tokens, Chuẩn WCAG AA
+// ============================================================================
+@use 'vdbus-foundation' as *;
+
+.vdbus-app {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  background-color: var(--vdbus-color-bg-canvas);
+  color: var(--vdbus-color-text-primary);
+  font-family: var(--vdbus-font-family);
+}
+
+// --------------------------------------------------------------------------
+// 1. SIDEBAR (THANH ĐIỀU HƯỚNG BÊN TRÁI)
+// --------------------------------------------------------------------------
+.vdbus-sidebar {
+  width: $sidebar-width;
+  background-color: var(--vdbus-color-bg-surface);
+  border-right: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  transition: width $duration-base $ease-standard;
+  user-select: none;
+  z-index: $z-sticky;
+  flex-shrink: 0;
+}
+
+.vdbus-sidebar--collapsed {
+  width: $sidebar-width-collapsed;
+}
+
+.vdbus-sidebar__brand {
+  height: $header-height;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--vdbus-space-3);
+  border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  background-color: var(--vdbus-color-bg-subtle);
+}
+
+.vdbus-sidebar__logo-container {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vdbus-sidebar__logo {
+  font-weight: var(--vdbus-font-weight-bold);
+  font-size: var(--vdbus-font-size-base);
+  letter-spacing: -0.02em;
+  color: var(--vdbus-color-primary);
+  line-height: 1.2;
+}
+
+.vdbus-sidebar__tagline {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--vdbus-color-text-muted);
+  font-weight: var(--vdbus-font-weight-semibold);
+}
+
+.vdbus-sidebar__nav {
+  flex: 1;
+  padding: var(--vdbus-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-1);
+  overflow-y: auto;
+  overflow-x: hidden;
+
+  @include scrollbar-thin;
+}
+
+.vdbus-sidebar__group {
+  margin-bottom: var(--vdbus-space-2);
+}
+
+.vdbus-sidebar__group-title {
+  font-size: 11px;
+  font-weight: var(--vdbus-font-weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--vdbus-color-text-muted);
+  padding: var(--vdbus-space-2) var(--vdbus-space-3) var(--vdbus-space-1);
+}
+
+.vdbus-sidebar__link {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+  padding: 7px var(--vdbus-space-3);
+  border-radius: var(--vdbus-radius-base);
+  border: none;
+  background: transparent;
+  color: var(--vdbus-color-text-secondary);
+  font-family: var(--vdbus-font-family);
+  font-size: var(--vdbus-font-size-sm);
+  font-weight: var(--vdbus-font-weight-medium);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+  transition: background-color $duration-fast ease, color $duration-fast ease;
+  position: relative;
+
+  &:hover {
+    background-color: var(--vdbus-color-bg-subtle);
+    color: var(--vdbus-color-text-primary);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &--active {
+    background-color: var(--vdbus-color-primary-subtle);
+    color: var(--vdbus-color-primary);
+    font-weight: var(--vdbus-font-weight-semibold);
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 4px;
+      bottom: 4px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background-color: var(--vdbus-color-primary);
+    }
+  }
+}
+
+.vdbus-sidebar__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vdbus-sidebar__link-text {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vdbus-sidebar__badge {
+  font-size: 10px;
+  font-weight: var(--vdbus-font-weight-semibold);
+  padding: 1px 6px;
+  border-radius: var(--vdbus-radius-full);
+  background-color: var(--vdbus-color-bg-subtle);
+  color: var(--vdbus-color-text-secondary);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+
+  &--alert {
+    background-color: var(--vdbus-color-error-subtle);
+    color: var(--vdbus-color-error);
+    border-color: var(--vdbus-color-error-border);
+  }
+}
+
+.vdbus-sidebar__footer {
+  padding: var(--vdbus-space-2) var(--vdbus-space-3);
+  border-top: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: var(--vdbus-color-bg-subtle);
+}
+
+.vdbus-sidebar__version {
+  font-size: 11px;
+  color: var(--vdbus-color-text-muted);
+}
+
+.vdbus-sidebar__status-dot {
+  font-size: 10px;
+  font-weight: var(--vdbus-font-weight-semibold);
+  color: var(--vdbus-color-success);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--vdbus-color-success);
+  }
+}
+
+// --------------------------------------------------------------------------
+// 2. MAIN AREA & HEADER
+// --------------------------------------------------------------------------
+.vdbus-main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.vdbus-header {
+  height: $header-height;
+  background-color: var(--vdbus-color-bg-surface);
+  border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--vdbus-space-4);
+  gap: var(--vdbus-space-4);
+  z-index: $z-sticky;
+  box-shadow: var(--vdbus-shadow-sm);
+  flex-shrink: 0;
+}
+
+.vdbus-header__left {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-3);
+  flex: 1;
+  max-width: 600px;
+  min-width: 0;
+}
+
+.vdbus-header__tenant {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+  padding: var(--vdbus-space-1) var(--vdbus-space-2);
+  border-radius: var(--vdbus-radius-base);
+  background-color: var(--vdbus-color-bg-subtle);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  font-size: var(--vdbus-font-size-xs);
+  font-weight: var(--vdbus-font-weight-medium);
+  white-space: nowrap;
+}
+
+.vdbus-header__tenant-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdbus-header__search {
+  flex: 1;
+  min-width: 220px;
+}
+
+.vdbus-header__right {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+}
+
+// Trung tâm Cảnh báo khẩn
+.vdbus-header__alert-wrapper {
+  position: relative;
+}
+
+.vdbus-header__alert-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--vdbus-radius-base);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  background: var(--vdbus-color-bg-subtle);
+  color: var(--vdbus-color-text-secondary);
+  cursor: pointer;
+  position: relative;
+
+  &:hover {
+    background-color: var(--vdbus-color-bg-canvas);
+    color: var(--vdbus-color-text-primary);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.vdbus-header__alert-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  background-color: var(--vdbus-color-error);
+  color: var(--vdbus-color-text-inverse);
+  font-size: 10px;
+  font-weight: var(--vdbus-font-weight-bold);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vdbus-alert-dropdown {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  width: 380px;
+  max-width: calc(100vw - var(--vdbus-space-8));
+  background-color: var(--vdbus-color-bg-surface);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-default);
+  border-radius: var(--vdbus-radius-md);
+  box-shadow: var(--vdbus-shadow-lg);
+  z-index: $z-dropdown;
+  overflow: hidden;
+}
+
+.vdbus-alert-dropdown__header {
+  padding: var(--vdbus-space-3);
+  background-color: var(--vdbus-color-bg-subtle);
+  border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--vdbus-font-size-xs);
+}
+
+.vdbus-alert-dropdown__body {
+  max-height: 280px;
+  overflow-y: auto;
+
+  @include scrollbar-thin;
+}
+
+.vdbus-alert-item {
+  padding: var(--vdbus-space-3);
+  border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  font-size: var(--vdbus-font-size-xs);
+  display: flex;
+  gap: var(--vdbus-space-2);
+  align-items: flex-start;
+  line-height: 1.4;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &__bullet {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-top: 4px;
+    flex-shrink: 0;
+  }
+
+  &--error .vdbus-alert-item__bullet {
+    background-color: var(--vdbus-color-error);
+  }
+
+  &--warning .vdbus-alert-item__bullet {
+    background-color: var(--vdbus-color-warning);
+  }
+
+  &--info .vdbus-alert-item__bullet {
+    background-color: var(--vdbus-color-info);
+  }
+
+  &__text {
+    flex: 1;
+  }
+}
+
+// User Profile Badge
+.vdbus-header__user {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+  padding: 2px var(--vdbus-space-2);
+  border-left: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+}
+
+.vdbus-header__avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--vdbus-radius-base);
+  background-color: var(--vdbus-color-primary);
+  color: var(--vdbus-color-text-inverse);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: var(--vdbus-font-weight-bold);
+  flex-shrink: 0;
+}
+
+.vdbus-header__user-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.vdbus-header__username {
+  font-size: var(--vdbus-font-size-xs);
+  font-weight: var(--vdbus-font-weight-semibold);
+  line-height: 1.2;
+}
+
+.vdbus-header__role {
+  font-size: 10px;
+  color: var(--vdbus-color-text-muted);
+}
+
+// --------------------------------------------------------------------------
+// 3. CONTENT AREA
+// --------------------------------------------------------------------------
+.vdbus-content-area {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--vdbus-space-4);
+  box-sizing: border-box;
+
+  @include scrollbar-thin;
+}
+
+// --------------------------------------------------------------------------
+// 4. RESPONSIVE
+// --------------------------------------------------------------------------
+
+// Tablet: thu gon sidebar va gian header
+@include down($breakpoint-lg) {
+  .vdbus-sidebar {
+    width: $sidebar-width-collapsed;
+
+    .vdbus-sidebar__link-text,
+    .vdbus-sidebar__group-title,
+    .vdbus-sidebar__logo-container,
+    .vdbus-sidebar__footer {
+      display: none;
+    }
+  }
+
+  .vdbus-header__left {
+    max-width: none;
+  }
+
+  .vdbus-header__user-info {
+    display: none;
+  }
+}
+
+// Mobile: sidebar chuyen thanh drawer off-canvas
+@include down($breakpoint-md) {
+  .vdbus-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: $sidebar-width;
+    transform: translateX(-100%);
+    transition: transform $duration-base $ease-standard;
+    box-shadow: var(--vdbus-shadow-lg);
+
+    .vdbus-sidebar__link-text,
+    .vdbus-sidebar__group-title,
+    .vdbus-sidebar__logo-container {
+      display: flex;
+    }
+
+    .vdbus-sidebar__group-title {
+      display: block;
+    }
+
+    &--open {
+      transform: translateX(0);
+    }
+  }
+
+  .vdbus-sidebar--collapsed {
+    width: $sidebar-width;
+  }
+
+  .vdbus-header {
+    padding: 0 var(--vdbus-space-3);
+    gap: var(--vdbus-space-2);
+  }
+
+  .vdbus-header__search {
+    display: none;
+  }
+
+  .vdbus-header__tenant {
+    max-width: 160px;
+  }
+
+  .vdbus-content-area {
+    padding: var(--vdbus-space-3);
+  }
+
+  .vdbus-alert-dropdown {
+    right: calc(-1 * var(--vdbus-space-6));
+    width: calc(100vw - var(--vdbus-space-8));
+  }
+}

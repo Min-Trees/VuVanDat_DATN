@@ -15,6 +15,7 @@ import {
   IconFileText,
 } from '@vdbus/design-system';
 import { useI18n } from '../i18n/i18nContext';
+import '../styles/Page.scss';
 
 interface ShipmentRow {
   id: string;
@@ -103,25 +104,14 @@ export const DashboardPage = () => {
       header: 'Tiến độ',
       width: 140,
       render: (percent: number) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div
-            style={{
-              flex: 1,
-              height: '6px',
-              backgroundColor: 'var(--vdbus-color-bg-subtle)',
-              borderRadius: '3px',
-              overflow: 'hidden',
-            }}
-          >
+        <div className="vdbus-progress">
+          <div className="vdbus-progress__track">
             <div
-              style={{
-                width: `${percent}%`,
-                height: '100%',
-                backgroundColor: percent === 100 ? 'var(--vdbus-color-success)' : 'var(--vdbus-color-primary)',
-              }}
+              className={`vdbus-progress__bar ${percent === 100 ? 'vdbus-progress__bar--complete' : ''}`}
+              style={{ width: `${percent}%` }}
             />
           </div>
-          <span style={{ fontSize: '11px', fontWeight: 600 }}>{percent}%</span>
+          <span className="vdbus-progress__label">{percent}%</span>
         </div>
       ),
     },
@@ -139,7 +129,7 @@ export const DashboardPage = () => {
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="vdbus-page">
       <PageHeader
         title={t('nav.dashboard')}
         subtitle={`Trung tâm chỉ huy & điều phối TMS B2B - Cập nhật lúc ${formatDateTime(new Date())}`}
@@ -168,126 +158,64 @@ export const DashboardPage = () => {
       </Banner>
 
       {/* 4 Thẻ KPI Chỉ số Doanh nghiệp (Executive Scorecards) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '16px',
-        }}
-      >
-        <div
-          style={{
-            padding: '16px',
-            backgroundColor: 'var(--vdbus-color-bg-surface)',
-            border: '1px solid var(--vdbus-color-border-subtle)',
-            borderRadius: 'var(--vdbus-radius-md)',
-            boxShadow: 'var(--vdbus-shadow-sm)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: 'var(--vdbus-color-text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>
-              Tỷ lệ giao đúng hẹn (OTIF)
-            </span>
+      <div className="vdbus-kpi-grid">
+        <div className="vdbus-kpi">
+          <div className="vdbus-kpi__header">
+            <span className="vdbus-kpi__label">Tỷ lệ giao đúng hẹn (OTIF)</span>
             <IconClock size={16} />
           </div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: 'var(--vdbus-color-success)' }}>
-            97.8%
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--vdbus-color-text-secondary)', marginTop: '4px' }}>
-            Mục tiêu cam kết SLA: $\ge 95.0\%$ (+1.2% so với tuần trước)
+          <div className="vdbus-kpi__value vdbus-kpi__value--success">97.8%</div>
+          <div className="vdbus-kpi__hint">
+            Mục tiêu cam kết SLA: ≥ 95.0% (+1.2% so với tuần trước)
           </div>
         </div>
 
-        <div
-          style={{
-            padding: '16px',
-            backgroundColor: 'var(--vdbus-color-bg-surface)',
-            border: '1px solid var(--vdbus-color-border-subtle)',
-            borderRadius: 'var(--vdbus-radius-md)',
-            boxShadow: 'var(--vdbus-shadow-sm)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: 'var(--vdbus-color-text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>
-              Công suất đoàn xe hoạt động
-            </span>
+        <div className="vdbus-kpi">
+          <div className="vdbus-kpi__header">
+            <span className="vdbus-kpi__label">Công suất đoàn xe hoạt động</span>
             <IconTruck size={16} />
           </div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: 'var(--vdbus-color-primary)' }}>
-            18 / 20 xe
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--vdbus-color-text-secondary)', marginTop: '4px' }}>
+          <div className="vdbus-kpi__value vdbus-kpi__value--primary">18 / 20 xe</div>
+          <div className="vdbus-kpi__hint">
             Tỷ lệ huy động 90.0% (1 xe bảo dưỡng, 1 xe dự phòng)
           </div>
         </div>
 
-        <div
-          style={{
-            padding: '16px',
-            backgroundColor: 'var(--vdbus-color-bg-surface)',
-            border: '1px solid var(--vdbus-color-border-subtle)',
-            borderRadius: 'var(--vdbus-radius-md)',
-            boxShadow: 'var(--vdbus-shadow-sm)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: 'var(--vdbus-color-text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>
-              Sản lượng hàng ngày
-            </span>
+        <div className="vdbus-kpi">
+          <div className="vdbus-kpi__header">
+            <span className="vdbus-kpi__label">Sản lượng hàng ngày</span>
             <IconFileText size={16} />
           </div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: 'var(--vdbus-color-text-primary)' }}>
-            342.5 Tấn
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--vdbus-color-text-secondary)', marginTop: '4px' }}>
+          <div className="vdbus-kpi__value">342.5 Tấn</div>
+          <div className="vdbus-kpi__hint">
             Tổng thể tích: 890 CBM trên 24 chuyến vận chuyển
           </div>
         </div>
 
-        <div
-          style={{
-            padding: '16px',
-            backgroundColor: 'var(--vdbus-color-bg-surface)',
-            border: '1px solid var(--vdbus-color-border-subtle)',
-            borderRadius: 'var(--vdbus-radius-md)',
-            boxShadow: 'var(--vdbus-shadow-sm)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: 'var(--vdbus-color-text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>
-              Cảnh báo Vận hành & IoT
-            </span>
+        <div className="vdbus-kpi">
+          <div className="vdbus-kpi__header">
+            <span className="vdbus-kpi__label">Cảnh báo Vận hành & IoT</span>
             <IconRadio size={16} />
           </div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: 'var(--vdbus-color-error)' }}>
-            3 Mục
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--vdbus-color-text-secondary)', marginTop: '4px' }}>
+          <div className="vdbus-kpi__value vdbus-kpi__value--error">3 Mục</div>
+          <div className="vdbus-kpi__hint">
             1 Quá nhiệt thùng lạnh, 1 Giờ lái HOS, 1 Khung giờ cấm
           </div>
         </div>
       </div>
 
       {/* Bản đồ Giám sát Lộ trình Đoàn xe */}
-      <div
-        style={{
-          backgroundColor: 'var(--vdbus-color-bg-surface)',
-          border: '1px solid var(--vdbus-color-border-subtle)',
-          borderRadius: 'var(--vdbus-radius-md)',
-          padding: '16px',
-          boxShadow: 'var(--vdbus-shadow-sm)',
-        }}
-      >
-        <div style={{ marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div className="vdbus-panel">
+        <div className="vdbus-panel__header">
           <div>
-            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>
+            <h3 className="vdbus-panel__title">
               Bản đồ Giám sát Định vị Đoàn xe Thời gian thực (Live GPS & IoT)
             </h3>
-            <span style={{ fontSize: '12px', color: 'var(--vdbus-color-text-muted)' }}>
+            <span className="vdbus-panel__subtitle">
               Đồng bộ dữ liệu cảm biến OBD-II, nhiệt độ chuỗi lạnh và tốc độ hành trình từ hộp đen TMS
             </span>
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div className="vdbus-panel__actions">
             <Badge variant="info">Đang chạy: 12</Badge>
             <Badge variant="neutral">Dừng đỗ: 6</Badge>
             <Badge variant="error">Cảnh báo: 2</Badge>
@@ -301,21 +229,13 @@ export const DashboardPage = () => {
       </div>
 
       {/* Bảng Kê Chuyến Xe Vận Chuyển Chi Tiết */}
-      <div
-        style={{
-          backgroundColor: 'var(--vdbus-color-bg-surface)',
-          border: '1px solid var(--vdbus-color-border-subtle)',
-          borderRadius: 'var(--vdbus-radius-md)',
-          padding: '16px',
-          boxShadow: 'var(--vdbus-shadow-sm)',
-        }}
-      >
-        <div style={{ marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div className="vdbus-panel">
+        <div className="vdbus-panel__header">
           <div>
-            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>
+            <h3 className="vdbus-panel__title">
               Nhật ký Hành trình & Tiến độ Giao nhận Chuyến xe
             </h3>
-            <span style={{ fontSize: '12px', color: 'var(--vdbus-color-text-muted)' }}>
+            <span className="vdbus-panel__subtitle">
               Theo dõi tiến độ bốc dỡ hàng, ETA cập nhật tự động và tình trạng bàn giao ePOD
             </span>
           </div>

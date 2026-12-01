@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge } from '../Badge/Badge';
-import './AxleSchema.css';
+import './AxleSchema.scss';
 
 export interface TireData {
   position: string; // e.g. "FL", "FR", "RL1", "RR1", "RL2", "RR2"
@@ -75,7 +75,7 @@ export const AxleSchema: React.FC<AxleSchemaProps> = ({
                     {(axle.loadKg / 1000).toFixed(1)}t
                     {axle.limitKg !== undefined && ` / ${(axle.limitKg / 1000).toFixed(1)}t`}
                     {isOverloaded && (
-                      <span style={{ color: 'var(--vdbus-color-error-600)', marginLeft: '4px' }}>
+                      <span style={{ color: 'var(--vdbus-color-error-text)', marginLeft: '4px' }}>
                         (Quá tải)
                       </span>
                     )}

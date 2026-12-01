@@ -1,7 +1,7 @@
 import React from 'react';
 import { Badge } from '../Badge/Badge';
 import { MockDataBadge } from '../MockDataBadge/MockDataBadge';
-import './TemperatureGauge.css';
+import './TemperatureGauge.scss';
 
 export interface TemperatureGaugeProps {
   temperature: number; // e.g. -18.2

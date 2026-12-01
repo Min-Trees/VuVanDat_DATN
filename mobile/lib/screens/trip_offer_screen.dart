@@ -98,7 +98,7 @@ class _TripOfferScreenState extends State<TripOfferScreen> {
     final progress = _secondsRemaining / 15.0;
 
     return Scaffold(
-      backgroundColor: Colors.black.withValues(alpha: 0.85),
+      backgroundColor: VDBusColors.overlay.withValues(alpha: 0.85),
       body: SafeArea(
         child: Center(
           child: Container(
@@ -108,7 +108,7 @@ class _TripOfferScreenState extends State<TripOfferScreen> {
               color: VDBusColors.surface,
               borderRadius: BorderRadius.circular(16),
               boxShadow: const [
-                BoxShadow(color: Colors.black38, blurRadius: 20, offset: Offset(0, 10)),
+                BoxShadow(color: VDBusColors.shadowMd, blurRadius: 20, offset: Offset(0, 10)),
               ],
             ),
             child: Column(
@@ -244,7 +244,7 @@ class _TripOfferScreenState extends State<TripOfferScreen> {
                           Container(
                             padding: const EdgeInsets.all(4),
                             decoration: const BoxDecoration(color: VDBusColors.primary, shape: BoxShape.circle),
-                            child: const Icon(Icons.arrow_upward, color: Colors.white, size: 12),
+                            child: const Icon(Icons.arrow_upward, color: VDBusColors.onPrimary, size: 12),
                           ),
                           const SizedBox(width: 8),
                           const Expanded(
@@ -272,7 +272,7 @@ class _TripOfferScreenState extends State<TripOfferScreen> {
                           Container(
                             padding: const EdgeInsets.all(4),
                             decoration: const BoxDecoration(color: VDBusColors.amberAction, shape: BoxShape.circle),
-                            child: const Icon(Icons.location_on, color: Colors.white, size: 12),
+                            child: const Icon(Icons.location_on, color: VDBusColors.onPrimary, size: 12),
                           ),
                           const SizedBox(width: 8),
                           const Expanded(
@@ -314,7 +314,7 @@ class _TripOfferScreenState extends State<TripOfferScreen> {
                         style: ElevatedButton.styleFrom(
                           minimumSize: const Size(0, 52),
                           backgroundColor: VDBusColors.amberAction,
-                          foregroundColor: Colors.white,
+                          foregroundColor: VDBusColors.onPrimary,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                           elevation: 2,
                         ),

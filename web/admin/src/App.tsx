@@ -20,6 +20,19 @@ import { AxleLoadPage } from './pages/AxleLoadPage';
 import { PnLPage } from './pages/PnLPage';
 import { FuelMaintenancePage } from './pages/FuelMaintenancePage';
 import { SubscriptionsCopilotPage } from './pages/SubscriptionsCopilotPage';
+import { CommercePage } from './pages/CommercePage';
+import { OperationsPage } from './pages/OperationsPage';
+import { DeliveryPage } from './pages/DeliveryPage';
+import { FleetPage } from './pages/FleetPage';
+import { DriverManagementPage } from './pages/DriverManagementPage';
+import { SafetyPage } from './pages/SafetyPage';
+import { PartnersPage } from './pages/PartnersPage';
+import { FinancePage } from './pages/FinancePage';
+import { AdminSystemPage } from './pages/AdminSystemPage';
+import { TripsPage } from './pages/TripsPage';
+import { AuditLogPage } from './pages/AuditLogPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { UsersPage } from './pages/UsersPage';
 
 const MainContent = () => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -42,6 +55,19 @@ const MainContent = () => {
       {currentTab === 'dashboard' && <DashboardPage />}
       {currentTab === 'orders' && <OrdersPage />}
       {currentTab === 'dispatch' && <DispatchConsolePage />}
+      {currentTab === 'operations' && <OperationsPage />}
+      {currentTab === 'trips' && <TripsPage />}
+      {currentTab === 'delivery' && <DeliveryPage />}
+      {currentTab === 'commerce' && <CommercePage />}
+      {currentTab === 'safety' && <SafetyPage />}
+      {currentTab === 'fleet' && <FleetPage />}
+      {currentTab === 'driver' && <DriverManagementPage />}
+      {currentTab === 'partners' && <PartnersPage />}
+      {currentTab === 'finance' && <FinancePage />}
+      {currentTab === 'admin' && <AdminSystemPage />}
+      {currentTab === 'users' && <UsersPage />}
+      {currentTab === 'audit' && <AuditLogPage />}
+      {currentTab === 'settings' && <SettingsPage />}
       {currentTab === 'fleet-map' && <FleetMapPage />}
       {currentTab === 'telematics' && <ColdChainTpmsPage />}
       {currentTab === 'hos-detention' && <HosDetentionPage />}

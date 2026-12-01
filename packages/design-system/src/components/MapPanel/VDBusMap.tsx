@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
-import './MapPanel.css';
+import './MapPanel.scss';
 
 export interface MapMarkerItem {
   id: string;
@@ -110,11 +110,11 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
       let badgeLabel = item.title;
 
       if (item.status === 'Moving') pinColor = 'var(--vdbus-color-success, #16a34a)';
-      else if (item.status === 'Stopped') pinColor = 'var(--vdbus-color-warning, #ea580c)';
+      else if (item.status === 'Stopped') pinColor = 'var(--vdbus-color-warning-text)';
       else if (item.status === 'Warning') pinColor = 'var(--vdbus-color-error, #dc2626)';
       else if (item.status === 'Offline') pinColor = 'var(--vdbus-color-text-muted, #64748b)';
-      else if (item.status === 'Pickup') pinColor = 'var(--vdbus-color-info, #0284c7)';
-      else if (item.status === 'Delivery') pinColor = 'var(--vdbus-color-purple, #7c3aed)';
+      else if (item.status === 'Pickup') pinColor = 'var(--vdbus-color-info-text)';
+      else if (item.status === 'Delivery') pinColor = 'var(--vdbus-color-info)';
 
       const isSelected = selectedMarkerId === item.id;
       const heading = item.heading || 0;
@@ -134,7 +134,7 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
             font-size: 11px;
             font-weight: 600;
             padding: 2px 6px;
-            border-radius: var(--vdbus-radius-xs, 4px);
+            border-radius: var(--vdbus-radius-sm);
             box-shadow: var(--vdbus-shadow-sm);
             white-space: nowrap;
             border: ${isSelected ? '2px solid var(--vdbus-color-text-inverse, #ffffff)' : '1px solid var(--vdbus-color-border-subtle)'};
@@ -217,8 +217,8 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
     circles.forEach((c) => {
       const circle = L.circle(c.center, {
         radius: c.radiusMeters,
-        color: c.color || 'var(--vdbus-color-info, #0284c7)',
-        fillColor: c.color || 'var(--vdbus-color-info, #0284c7)',
+        color: c.color || 'var(--vdbus-color-info-text)',
+        fillColor: c.color || 'var(--vdbus-color-info-text)',
         fillOpacity: 0.12,
         weight: 1.5,
       });

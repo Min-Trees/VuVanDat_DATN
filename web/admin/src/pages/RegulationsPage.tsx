@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   PageHeader,
   Button,
@@ -11,141 +11,323 @@ import {
   Input,
   Select,
   IconPlus,
+  IconRefresh,
+  useToast,
 } from '@vdbus/design-system';
 import { useI18n } from '../i18n/i18nContext';
+import { regulationsService, type RegulationRule } from '../services/apiService';
+import { useDataTable } from '../hooks/useDataTable';
+import '../styles/Page.scss';
 
-interface RegulationItem {
-  id: string;
-  provinceCode: string;
-  routeName: string;
-  vehicleType: string;
-  timeWindow: string;
-  maxWeightTons: number;
-  sourceReference: string;
-  legalNote: string;
+/**
+ * Chuẩn hoá quy định từ backend (PascalCase) sang camelCase.
+ */
+function normalizeRule(raw: any): RegulationRule {
+  return {
+    id: raw.id ?? raw.Id,
+    code: raw.code ?? raw.Code ?? '',
+    title: raw.title ?? raw.Title ?? '',
+    description: raw.description ?? raw.Description ?? '',
+    region: raw.region ?? raw.Region ?? raw.provinceCode ?? raw.ProvinceCode ?? '',
+    vehicleType: raw.vehicleType ?? raw.VehicleType ?? '',
+    maxWeightKg: raw.maxWeightKg ?? raw.MaxWeightKg ?? 0,
+    maxHeightCm: raw.maxHeightCm ?? raw.MaxHeightCm ?? 0,
+    maxLengthCm: raw.maxLengthCm ?? raw.MaxLengthCm ?? 0,
+    restrictStartTime: raw.restrictStartTime ?? raw.RestrictStartTime ?? null,
+    restrictEndTime: raw.restrictEndTime ?? raw.RestrictEndTime ?? null,
+    restrictDays: raw.restrictDays ?? raw.RestrictDays ?? null,
+    effectiveFrom: raw.effectiveFrom ?? raw.EffectiveFrom ?? '',
+    effectiveTo: raw.effectiveTo ?? raw.EffectiveTo ?? null,
+    penaltyAmountVnd: raw.penaltyAmountVnd ?? raw.PenaltyAmountVnd ?? 0,
+    isActive: raw.isActive ?? raw.IsActive ?? true,
+  };
 }
 
-const mockRegulations: RegulationItem[] = [
-  {
-    id: '1',
-    provinceCode: 'HN',
-    routeName: 'Vành đai 3 trên cao',
-    vehicleType: 'Xe tải trên 2.5 tấn',
-    timeWindow: '06:00 - 09:00, 16:30 - 19:30',
-    maxWeightTons: 2.5,
-    sourceReference: 'Quyết định số 24/2020/QĐ-UBND Hà Nội',
-    legalNote: 'Cần chuyên gia pháp lý xác nhận trước khi áp dụng chính thức',
-  },
-  {
-    id: '2',
-    provinceCode: 'HCM',
-    routeName: 'Khu vực nội đô TP. Hồ Chí Minh',
-    vehicleType: 'Xe tải nặng & Container',
-    timeWindow: '06:00 - 22:00',
-    maxWeightTons: 5.0,
-    sourceReference: 'Quyết định số 23/2018/QĐ-UBND TP.HCM',
-    legalNote: 'Cần chuyên gia pháp lý xác nhận trước khi áp dụng chính thức',
-  },
-];
+export const RegulationsPage: React.FC = () => {
+  const { t, formatNumber, formatDate } = useI18n();
+  const { addToast } = useToast();
 
-export const RegulationsPage = () => {
-  const { t } = useI18n();
-  const [rules] = useState<RegulationItem[]>(mockRegulations);
+  const [rules, setRules] = useState<RegulationRule[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const columns: Column<RegulationItem>[] = [
-    { key: 'provinceCode', header: 'Tỉnh/Thành', width: 100 },
-    { key: 'routeName', header: 'Tuyến đường / Khu vực' },
-    { key: 'vehicleType', header: 'Loại phương tiện' },
-    { key: 'timeWindow', header: 'Khung giờ hạn chế' },
+  // Form state
+  const [formCode, setFormCode] = useState('');
+  const [formTitle, setFormTitle] = useState('');
+  const [formRegion, setFormRegion] = useState('HN');
+  const [formVehicleType, setFormVehicleType] = useState('');
+  const [formMaxWeightTons, setFormMaxWeightTons] = useState('');
+  const [formRestrictWindow, setFormRestrictWindow] = useState('');
+  const [formSourceReference, setFormSourceReference] = useState('');
+
+  const table = useDataTable<RegulationRule>({ initialData: rules, initialPageSize: 10 });
+
+  const fetchRules = async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const raw = await regulationsService.getRules();
+      setRules(raw.map(normalizeRule));
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Không thể tải quy định từ máy chủ.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchRules();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const resetForm = () => {
+    setFormCode('');
+    setFormTitle('');
+    setFormRegion('HN');
+    setFormVehicleType('');
+    setFormMaxWeightTons('');
+    setFormRestrictWindow('');
+    setFormSourceReference('');
+  };
+
+  const handleCreateRule = async () => {
+    if (!formTitle.trim() || !formRegion) {
+      addToast(t('common.required'), 'error');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await regulationsService.createRule({
+        code: formCode || `RULE-${Date.now().toString().slice(-6)}`,
+        title: formTitle,
+        description: formSourceReference,
+        region: formRegion,
+        vehicleType: formVehicleType,
+        maxWeightKg: Number(formMaxWeightTons || 0) * 1000,
+        restrictStartTime: formRestrictWindow.split('-')[0]?.trim() || null,
+        restrictEndTime: formRestrictWindow.split('-')[1]?.trim() || null,
+        isActive: true,
+      } as Partial<RegulationRule>);
+
+      addToast(t('regulations.ruleSaved'), 'success');
+      setIsModalOpen(false);
+      resetForm();
+      await fetchRules();
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : t('app.error'), 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const columns: Column<RegulationRule>[] = [
     {
-      key: 'maxWeightTons',
-      header: 'Tải trọng tối đa (Tấn)',
-      isNumeric: true,
-      render: (val: number) => val.toFixed(1),
+      key: 'code',
+      header: t('regulations.ruleCode'),
+      width: 130,
+      sortable: true,
+      render: (val: string) => <span className="vdbus-cell__mono">{val}</span>,
     },
-    { key: 'sourceReference', header: 'Văn bản căn cứ' },
     {
-      key: 'legalNote',
-      header: 'Ghi chú pháp lý',
-      render: (note: string) => <Badge variant="warning">{note}</Badge>,
+      key: 'region',
+      header: t('regulations.region'),
+      width: 120,
+      sortable: true,
+    },
+    {
+      key: 'title',
+      header: t('regulations.title2'),
+      render: (val: string, row: RegulationRule) => (
+        <div>
+          <span className="vdbus-cell__primary">{val}</span>
+          {row.description && <div className="vdbus-cell__sub">{row.description}</div>}
+        </div>
+      ),
+    },
+    {
+      key: 'vehicleType',
+      header: t('regulations.vehicleType'),
+      width: 160,
+    },
+    {
+      key: 'restrictStartTime',
+      header: t('regulations.restrictWindow'),
+      width: 170,
+      sortable: true,
+      render: (_: string | null, row: RegulationRule) =>
+        row.restrictStartTime && row.restrictEndTime ? (
+          `${row.restrictStartTime} - ${row.restrictEndTime}`
+        ) : (
+          <span className="vdbus-cell__empty">-</span>
+        ),
+    },
+    {
+      key: 'maxWeightKg',
+      header: t('regulations.maxWeight'),
+      isNumeric: true,
+      sortable: true,
+      width: 130,
+      csvValue: (_v, row) => row.maxWeightKg / 1000,
+      render: (val: number) => `${formatNumber(val / 1000, 1)} t`,
+    },
+    {
+      key: 'effectiveFrom',
+      header: t('regulations.effectiveFrom'),
+      width: 120,
+      sortable: true,
+      render: (val: string) => formatDate(val),
+    },
+    {
+      key: 'isActive',
+      header: t('common.status'),
+      width: 110,
+      render: (val: boolean) =>
+        val ? (
+          <Badge variant="success">{t('status.active')}</Badge>
+        ) : (
+          <Badge variant="neutral">{t('status.inactive')}</Badge>
+        ),
     },
   ];
 
   return (
-    <div>
+    <div className="vdbus-page">
       <PageHeader
-        title={t('nav.regulations')}
-        subtitle="Quản lý cấu hình quy định cấm giờ, cấm tải và hạn mức lưu thông đường bộ"
-        breadcrumbs={[{ label: 'Cấu hình' }, { label: t('nav.regulations') }]}
+        title={t('regulations.title')}
+        subtitle={t('regulations.subtitle')}
+        breadcrumbs={[
+          { label: t('nav.group.compliance') },
+          { label: t('nav.regulations') },
+        ]}
         actions={
-          <Button variant="primary" size="sm" onClick={() => setIsModalOpen(true)}>
-            <IconPlus size={14} /> Thêm quy định mới
-          </Button>
+          <>
+            <Button variant="outline" size="sm" onClick={fetchRules} disabled={isLoading}>
+              <IconRefresh size={14} /> {t('common.refresh')}
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setIsModalOpen(true)}>
+              <IconPlus size={14} /> {t('regulations.createRule')}
+            </Button>
+          </>
         }
       />
 
-      <div style={{ marginBottom: '16px' }}>
-        <Banner variant="info" title="Lưu ý về căn cứ pháp lý">
-          Các quy định cấm giờ và tải trọng được lưu trữ dưới dạng cấu hình động do quản trị viên thiết lập.
-          Hệ thống không tự ý đưa ra kết luận pháp lý; mọi quyết định vận hành cần được chuyên gia pháp lý xác nhận.
-        </Banner>
+      <Banner variant="info" title={t('regulations.title')}>
+        {t('regulations.subtitle')}
+      </Banner>
+
+      <div className="vdbus-panel">
+        <DataTable
+          data={table.items}
+          columns={columns}
+          rowKey={(r) => r.id}
+          isLoading={isLoading}
+          isError={Boolean(loadError)}
+          errorMessage={loadError ?? undefined}
+          onRetry={fetchRules}
+          sortColumn={table.sortColumn}
+          sortDirection={table.sortDirection}
+          onSort={table.toggleSort}
+          emptyText={t('regulations.noRule')}
+          csvFileName={`vdbus-quy-dinh-${new Date().toISOString().slice(0, 10)}.csv`}
+          pagination={{
+            pageIndex: table.pageIndex,
+            pageSize: table.pageSize,
+            totalItems: table.totalItems,
+            onPageChange: table.setPageIndex,
+            onPageSizeChange: table.setPageSize,
+          }}
+        />
       </div>
 
-      <DataTable
-        data={rules}
-        columns={columns}
-        rowKey={(r) => r.id}
-        pagination={{
-          pageIndex: 1,
-          pageSize: 10,
-          totalItems: rules.length,
-          onPageChange: () => {},
-        }}
-      />
-
-      {/* Modal Thêm Quy định */}
+      {/* Modal thêm quy định */}
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title="Thêm quy định hạn chế giao thông"
+        title={t('regulations.createRule')}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsModalOpen(false)}>
-              Hủy bỏ
+            <Button variant="ghost" onClick={() => setIsModalOpen(false)}>
+              {t('common.cancel')}
             </Button>
-            <Button variant="primary" onClick={() => setIsModalOpen(false)}>
-              Lưu quy định
+            <Button variant="primary" onClick={handleCreateRule} disabled={isSaving}>
+              {isSaving ? t('app.loading') : t('common.save')}
             </Button>
           </>
         }
       >
-        <FormField label="Tỉnh / Thành phố" required>
-          <Select
-            options={[
-              { value: 'HN', label: 'Hà Nội' },
-              { value: 'HCM', label: 'TP. Hồ Chí Minh' },
-              { value: 'DN', label: 'Đà Nẵng' },
-              { value: 'HP', label: 'Hải Phòng' },
-            ]}
-          />
-        </FormField>
+        <div className="vdbus-form">
+          <FormField label={t('regulations.ruleCode')}>
+            <Input
+              value={formCode}
+              onChange={(e) => setFormCode(e.target.value)}
+              placeholder="RULE-2026-001"
+            />
+          </FormField>
 
-        <FormField label="Tuyến đường / Khu vực áp dụng" required>
-          <Input placeholder="Ví dụ: Đường Vành đai 3, Quốc lộ 1A..." />
-        </FormField>
+          <FormField label={t('regulations.title2')} required>
+            <Input
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              placeholder={t('common.required')}
+            />
+          </FormField>
 
-        <FormField label="Tải trọng giới hạn (Tấn)" required>
-          <Input type="number" step="0.5" placeholder="Ví dụ: 2.5" isTabular />
-        </FormField>
+          <FormField label={t('regulations.region')} required>
+            <Select
+              value={formRegion}
+              onChange={(e) => setFormRegion(e.target.value)}
+              options={[
+                { value: 'HN', label: 'Hà Nội' },
+                { value: 'HCM', label: 'TP. Hồ Chí Minh' },
+                { value: 'DN', label: 'Đà Nẵng' },
+                { value: 'HP', label: 'Hải Phòng' },
+                { value: 'QN', label: 'Quảng Ninh' },
+              ]}
+            />
+          </FormField>
 
-        <FormField
-          label="Văn bản căn cứ (Nguồn văn bản)"
-          helperText="Ghi rõ số hiệu văn bản quyết định của cơ quan nhà nước có thẩm quyền"
-          required
-        >
-          <Input placeholder="Ví dụ: Quyết định số 24/2020/QĐ-UBND" />
-        </FormField>
+          <FormField label={t('regulations.vehicleType')}>
+            <Input
+              value={formVehicleType}
+              onChange={(e) => setFormVehicleType(e.target.value)}
+              placeholder="Xe tải trên 2.5 tấn"
+            />
+          </FormField>
+
+          <FormField label={t('regulations.maxWeight')}>
+            <Input
+              type="number"
+              step="0.5"
+              value={formMaxWeightTons}
+              onChange={(e) => setFormMaxWeightTons(e.target.value)}
+              placeholder="2.5"
+              isTabular
+            />
+          </FormField>
+
+          <FormField label={t('regulations.restrictWindow')}>
+            <Input
+              value={formRestrictWindow}
+              onChange={(e) => setFormRestrictWindow(e.target.value)}
+              placeholder="06:00 - 09:00, 16:30 - 19:30"
+            />
+          </FormField>
+
+          <FormField
+            label={t('common.description')}
+            helperText={t('regulations.subtitle')}
+          >
+            <Input
+              value={formSourceReference}
+              onChange={(e) => setFormSourceReference(e.target.value)}
+              placeholder="Quyet dinh so 24/2020/QD-UBND"
+            />
+          </FormField>
+        </div>
       </Modal>
     </div>
   );

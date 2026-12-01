@@ -197,8 +197,8 @@ export const CustomersPage: React.FC = () => {
       header: 'Tên khách hàng / Doanh nghiệp',
       render: (val: string, row: CustomerItem) => (
         <div>
-          <span style={{ fontWeight: 600, color: 'var(--vdbus-text-primary)' }}>{val}</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)' }}>
+          <span style={{ fontWeight: 600, color: 'var(--vdbus-color-text-primary)' }}>{val}</span>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
             MST: {row.taxCode}
           </div>
         </div>
@@ -210,7 +210,7 @@ export const CustomersPage: React.FC = () => {
       render: (val: string, row: CustomerItem) => (
         <div>
           <div>{val}</div>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
             {row.phoneNumber}
           </div>
         </div>

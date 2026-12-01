@@ -26,6 +26,11 @@ import {
   Clock,
   Download,
   Plus,
+  ArrowRight,
+  ArrowLeft,
+  Package,
+  Wallet,
+  Users,
 } from 'lucide-react';
 
 export interface IconProps extends React.SVGProps<SVGSVGElement> {
@@ -78,3 +83,8 @@ export const IconRadio = createIcon(Radio, 'Tín hiệu kết nối');
 export const IconClock = createIcon(Clock, 'Thời gian');
 export const IconDownload = createIcon(Download, 'Tải xuống');
 export const IconPlus = createIcon(Plus, 'Thêm mới');
+export const IconArrowRight = createIcon(ArrowRight, 'Tiến sang phải');
+export const IconArrowLeft = createIcon(ArrowLeft, 'Quay lại trái');
+export const IconPackage = createIcon(Package, 'Kiện hàng');
+export const IconWallet = createIcon(Wallet, 'Ví tiền');
+export const IconUsers = createIcon(Users, 'Nhóm người dùng');

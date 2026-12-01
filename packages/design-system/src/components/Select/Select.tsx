@@ -1,6 +1,6 @@
 import React from 'react';
 import { IconChevronDown } from '../../icons';
-import './Select.css';
+import './Select.scss';
 
 export interface SelectOption {
   value: string;

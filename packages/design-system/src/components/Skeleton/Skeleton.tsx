@@ -1,5 +1,5 @@
 import React from 'react';
-import './Skeleton.css';
+import './Skeleton.scss';
 
 export interface SkeletonProps extends React.HTMLAttributes<HTMLDivElement> {
   width?: string | number;

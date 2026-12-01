@@ -135,7 +135,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.ac_unit, color: Colors.blue),
+              leading: const Icon(Icons.ac_unit, color: VDBusColors.info),
               title: const Text('Sự cố mất nguồn máy lạnh thùng xe'),
               onTap: () {
                 Navigator.pop(ctx);
@@ -167,7 +167,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
     final contactPhone = _currentLeg == 1 ? '0905.123.456' : '0905.333.444';
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: VDBusColors.overlay,
       body: Stack(
         children: [
           // 1. Bản đồ dẫn đường Fullscreen xoay góc heading-up
@@ -217,7 +217,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                           ),
                           child: Text(
                             _currentLeg == 1 ? 'KHO LẤY' : 'KHO GIAO',
-                            style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                            style: const TextStyle(color: VDBusColors.onPrimary, fontSize: 9, fontWeight: FontWeight.bold),
                           ),
                         ),
                         const Icon(Icons.location_on, color: VDBusColors.primary, size: 32),
@@ -236,12 +236,12 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: VDBusColors.primary,
-                          border: Border.all(color: Colors.white, width: 3),
+                          border: Border.all(color: VDBusColors.onPrimary, width: 3),
                           boxShadow: const [
-                            BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 3)),
+                            BoxShadow(color: VDBusColors.shadowMd, blurRadius: 8, offset: Offset(0, 3)),
                           ],
                         ),
-                        child: const Icon(Icons.navigation, color: Colors.white, size: 30),
+                        child: const Icon(Icons.navigation, color: VDBusColors.onPrimary, size: 30),
                       ),
                     ),
                   ),
@@ -263,7 +263,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                     color: VDBusColors.primary,
                     borderRadius: BorderRadius.circular(8),
                     boxShadow: const [
-                      BoxShadow(color: Colors.black38, blurRadius: 10, offset: Offset(0, 4)),
+                      BoxShadow(color: VDBusColors.shadowMd, blurRadius: 10, offset: Offset(0, 4)),
                     ],
                   ),
                   child: Row(
@@ -271,10 +271,10 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
+                          color: VDBusColors.onPrimary.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Icon(Icons.turn_right, color: Colors.white, size: 36),
+                        child: const Icon(Icons.turn_right, color: VDBusColors.onPrimary, size: 36),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -283,13 +283,13 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                           children: [
                             Text(
                               _distanceRemainingKm > 1.0 ? 'Còn 450 m' : 'Còn 150 m',
-                              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                              style: const TextStyle(color: VDBusColors.onPrimary, fontSize: 20, fontWeight: FontWeight.bold),
                             ),
                             Text(
                               _currentLeg == 1
                                   ? 'Rẽ phải vào Cổng số 2 - Cụm Cảng Dung Quất'
                                   : 'Rẽ phải vào Đường Điện Biên Phủ (Hướng Cầu Sông Hàn)',
-                              style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
+                              style: const TextStyle(color: VDBusColors.onPrimary70, fontSize: 13, fontWeight: FontWeight.w500),
                             ),
                           ],
                         ),
@@ -300,9 +300,9 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                         height: 44,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Colors.white,
+                          color: VDBusColors.onPrimary,
                           border: Border.all(
-                            color: isSpeeding ? VDBusColors.error : Colors.red,
+                            color: isSpeeding ? VDBusColors.error : VDBusColors.error,
                             width: 3.5,
                           ),
                         ),
@@ -312,7 +312,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: isSpeeding ? VDBusColors.error : Colors.black87,
+                            color: isSpeeding ? VDBusColors.error : VDBusColors.textPrimary,
                           ),
                         ),
                       ),
@@ -380,7 +380,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                 FloatingActionButton.small(
                   heroTag: 'nav_fast_forward',
                   backgroundColor: _isFastForwarding ? VDBusColors.amberAction : VDBusColors.surface,
-                  foregroundColor: _isFastForwarding ? Colors.white : VDBusColors.textPrimary,
+                  foregroundColor: _isFastForwarding ? VDBusColors.onPrimary : VDBusColors.textPrimary,
                   onPressed: _toggleFastForward,
                   tooltip: 'Tua nhanh lộ trình',
                   child: const Icon(Icons.fast_forward),
@@ -400,7 +400,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                 color: VDBusColors.surface,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
                 boxShadow: [
-                  BoxShadow(color: Colors.black26, blurRadius: 15, offset: Offset(0, -4)),
+                  BoxShadow(color: VDBusColors.shadowMd, blurRadius: 15, offset: Offset(0, -4)),
                 ],
               ),
               child: Column(
@@ -468,7 +468,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                           style: ElevatedButton.styleFrom(
                             minimumSize: const Size(0, 48),
                             backgroundColor: _isNearDestination ? VDBusColors.amberAction : VDBusColors.borderDefault,
-                            foregroundColor: Colors.white,
+                            foregroundColor: VDBusColors.onPrimary,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                             elevation: _isNearDestination ? 2 : 0,
                           ),
@@ -480,7 +480,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 13,
-                              color: _isNearDestination ? Colors.white : VDBusColors.textSecondary,
+                              color: _isNearDestination ? VDBusColors.onPrimary : VDBusColors.textSecondary,
                             ),
                           ),
                         ),

@@ -1,5 +1,5 @@
 import React from 'react';
-import './Badge.css';
+import './Badge.scss';
 
 export type BadgeVariant = 'neutral' | 'success' | 'warning' | 'error' | 'info' | 'mock';
 

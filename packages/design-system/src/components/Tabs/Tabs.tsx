@@ -1,5 +1,5 @@
 import React from 'react';
-import './Tabs.css';
+import './Tabs.scss';
 
 export interface TabItem {
   id: string;

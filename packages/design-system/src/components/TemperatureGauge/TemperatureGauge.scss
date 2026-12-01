@@ -1,0 +1,62 @@
+// ============================================================================
+// TemperatureGauge
+// ============================================================================
+@use '../../styles/foundation' as *;
+
+.vdbus-temperature-gauge {
+  padding: var(--vdbus-space-3);
+  background-color: var(--vdbus-color-bg-surface);
+  border: 1px solid var(--vdbus-color-border-subtle);
+  border-radius: var(--vdbus-radius-base);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-2);
+}
+
+.vdbus-temperature-gauge--normal {
+  border-left: 3px solid var(--vdbus-color-success-text);
+}
+
+.vdbus-temperature-gauge--warning {
+  border-left: 3px solid var(--vdbus-color-warning-text);
+}
+
+.vdbus-temperature-gauge--critical {
+  border-left: 3px solid var(--vdbus-color-error-text);
+}
+
+.vdbus-temperature-gauge__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.vdbus-temperature-gauge__label {
+  font-size: var(--vdbus-font-size-xs);
+  font-weight: 500;
+  color: var(--vdbus-color-text-secondary);
+}
+
+.vdbus-temperature-gauge__value-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--vdbus-space-2);
+}
+
+.vdbus-temperature-gauge__temp {
+  font-size: var(--vdbus-font-size-2xl);
+  font-weight: 700;
+  font-family: var(--vdbus-font-mono);
+  color: var(--vdbus-color-text-primary);
+}
+
+.vdbus-temperature-gauge__unit {
+  font-size: var(--vdbus-font-size-sm);
+  font-weight: 500;
+  color: var(--vdbus-color-text-muted);
+}
+
+.vdbus-temperature-gauge__range {
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-muted);
+}

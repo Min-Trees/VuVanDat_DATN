@@ -1,5 +1,5 @@
 import React from 'react';
-import './ScoreMeter.css';
+import './ScoreMeter.scss';
 
 export interface ScoreMeterProps {
   score: number; // 0 - 100

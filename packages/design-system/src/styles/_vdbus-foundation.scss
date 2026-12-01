@@ -1,0 +1,6 @@
+// ============================================================================
+// VDBUS FOUNDATION - SHIM
+// File nay de `@use 'vdbus-foundation' as *;` hoat dong trong moi workspace.
+// Noi dung thuc te nam trong `packages/design-system/src/styles/_foundation.scss`.
+// ============================================================================
+@forward 'foundation';

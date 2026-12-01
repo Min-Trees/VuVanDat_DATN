@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import { IconCheck, IconAlertTriangle, IconAlertCircle, IconClose } from '../../icons';
-import './Toast.css';
+import './Toast.scss';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 

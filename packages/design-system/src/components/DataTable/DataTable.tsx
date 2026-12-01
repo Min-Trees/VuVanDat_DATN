@@ -1,7 +1,16 @@
 import React from 'react';
-import { IconChevronsUpDown, IconChevronUp, IconChevronDown, IconChevronLeft, IconChevronRight, IconRefresh } from '../../icons';
+import {
+  IconChevronsUpDown,
+  IconChevronUp,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconRefresh,
+  IconDownload,
+} from '../../icons';
 import { Button } from '../Button/Button';
-import './DataTable.css';
+import { Select } from '../Select/Select';
+import './DataTable.scss';
 
 export interface Column<T> {
   key: string;
@@ -10,6 +19,8 @@ export interface Column<T> {
   width?: string | number;
   isNumeric?: boolean;
   sortable?: boolean;
+  /** Gia tri de xuat khi export CSV (mac dinh lay `record[column.key]`) */
+  csvValue?: (value: any, record: T, index: number) => string | number | null | undefined;
   render?: (value: any, record: T, index: number) => React.ReactNode;
 }
 
@@ -37,6 +48,65 @@ export interface DataTableProps<T> {
   };
   emptyText?: string;
   className?: string;
+  /** Ten file khi export CSV. Khi khong truyen, nut export se bi an. */
+  csvFileName?: string;
+  /** Nhan cua cot khi export CSV (mac dinh lay `column.header`) */
+  csvHeaders?: string[];
+}
+
+const PAGE_SIZE_OPTIONS = [
+  { value: '10', label: '10 / trang' },
+  { value: '25', label: '25 / trang' },
+  { value: '50', label: '50 / trang' },
+  { value: '100', label: '100 / trang' },
+];
+
+/**
+ * Escape mot truong CSV theo RFC 4180.
+ * - Nhan doi double-quote bang cach nhan doi them mot dau nhay
+ * - Bao dong bang double-quote neu chuoi chua dau phay, xuong dong hoac dau nhay
+ */
+function escapeCsvValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Tao noi dung CSV (UTF-8 BOM) tu du lieu ban.
+ * BOM giop Excel nhan dung dau tieng Viet.
+ */
+export function buildCsv<T>(
+  data: T[],
+  columns: Column<T>[],
+  headers?: string[]
+): string {
+  const headerRow = (headers ?? columns.map((c) => c.header)).map(escapeCsvValue);
+  const rows = data.map((record, index) =>
+    columns.map((col) => {
+      const raw = col.csvValue
+        ? col.csvValue((record as any)[col.key], record, index)
+        : (record as any)[col.key];
+      return escapeCsvValue(raw);
+    })
+  );
+  return `\ufeff${[headerRow, ...rows].map((r) => r.join(',')).join('\r\n')}`;
+}
+
+/** Trigger download file CSV tren trinh duyet */
+export function downloadCsv(csvContent: string, fileName: string): void {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName.endsWith('.csv') ? fileName : `${fileName}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export function DataTable<T>({
@@ -57,6 +127,8 @@ export function DataTable<T>({
   pagination,
   emptyText = 'Không tìm thấy bản ghi nào',
   className = '',
+  csvFileName,
+  csvHeaders,
 }: DataTableProps<T>) {
   const isAllSelected =
     data.length > 0 && selectedRowKeys && data.every((item) => selectedRowKeys.includes(rowKey(item)));
@@ -64,6 +136,18 @@ export function DataTable<T>({
     selectedRowKeys && selectedRowKeys.length > 0 && !isAllSelected;
 
   const totalPages = pagination ? Math.ceil(pagination.totalItems / pagination.pageSize) : 1;
+
+  const handleExport = () => {
+    if (!csvFileName) return;
+    downloadCsv(buildCsv(data, columns, csvHeaders), csvFileName);
+  };
+
+  const from = pagination
+    ? (pagination.pageIndex - 1) * pagination.pageSize + (data.length > 0 ? 1 : 0)
+    : 0;
+  const to = pagination
+    ? Math.min(pagination.pageIndex * pagination.pageSize, pagination.totalItems)
+    : data.length;
 
   return (
     <div className={['vdbus-datatable-wrapper', `vdbus-datatable--${density}`, className].filter(Boolean).join(' ')}>
@@ -85,14 +169,29 @@ export function DataTable<T>({
                 </th>
               )}
               {columns.map((col) => {
-                const alignClass = col.align ? `vdbus-datatable--align-${col.align}` : (col.isNumeric ? 'vdbus-datatable--align-right' : 'vdbus-datatable--align-left');
+                const alignClass = col.align
+                  ? `vdbus-datatable--align-${col.align}`
+                  : col.isNumeric
+                    ? 'vdbus-datatable--align-right'
+                    : 'vdbus-datatable--align-left';
                 const isSorted = sortColumn === col.key;
                 return (
                   <th
                     key={col.key}
-                    className={['vdbus-datatable__th', alignClass, col.sortable ? 'vdbus-datatable__th--sortable' : ''].filter(Boolean).join(' ')}
+                    className={['vdbus-datatable__th', alignClass, col.sortable ? 'vdbus-datatable__th--sortable' : '']
+                      .filter(Boolean)
+                      .join(' ')}
                     style={{ width: col.width }}
                     onClick={() => col.sortable && onSort?.(col.key)}
+                    aria-sort={
+                      isSorted
+                        ? sortDirection === 'asc'
+                          ? 'ascending'
+                          : 'descending'
+                        : col.sortable
+                          ? 'none'
+                          : undefined
+                    }
                   >
                     <div className="vdbus-datatable__th-content">
                       <span>{col.header}</span>
@@ -115,7 +214,11 @@ export function DataTable<T>({
             {isLoading ? (
               Array.from({ length: 5 }).map((_, rIdx) => (
                 <tr key={`skel-${rIdx}`} className="vdbus-datatable__tr-skeleton">
-                  {onSelectRow && <td className="vdbus-datatable__td"><div className="vdbus-skeleton vdbus-skeleton--checkbox" /></td>}
+                  {onSelectRow && (
+                    <td className="vdbus-datatable__td">
+                      <div className="vdbus-skeleton vdbus-skeleton--checkbox" />
+                    </td>
+                  )}
                   {columns.map((c) => (
                     <td key={`skel-c-${c.key}`} className="vdbus-datatable__td">
                       <div className="vdbus-skeleton vdbus-skeleton--cell" />
@@ -160,15 +263,17 @@ export function DataTable<T>({
                     )}
                     {columns.map((col) => {
                       const val = (item as any)[col.key];
-                      const alignClass = col.align ? `vdbus-datatable--align-${col.align}` : (col.isNumeric ? 'vdbus-datatable--align-right' : 'vdbus-datatable--align-left');
+                      const alignClass = col.align
+                        ? `vdbus-datatable--align-${col.align}`
+                        : col.isNumeric
+                          ? 'vdbus-datatable--align-right'
+                          : 'vdbus-datatable--align-left';
                       return (
                         <td
                           key={col.key}
-                          className={[
-                            'vdbus-datatable__td',
-                            alignClass,
-                            col.isNumeric ? 'tabular-nums' : '',
-                          ].filter(Boolean).join(' ')}
+                          className={['vdbus-datatable__td', alignClass, col.isNumeric ? 'tabular-nums' : '']
+                            .filter(Boolean)
+                            .join(' ')}
                         >
                           {col.render ? col.render(val, item, index) : val}
                         </td>
@@ -185,9 +290,29 @@ export function DataTable<T>({
       {pagination && (
         <div className="vdbus-datatable__pagination">
           <div className="vdbus-datatable__pagination-info">
-            Hiển thị {(pagination.pageIndex - 1) * pagination.pageSize + (data.length > 0 ? 1 : 0)} - {Math.min(pagination.pageIndex * pagination.pageSize, pagination.totalItems)} trong tổng số <strong className="tabular-nums">{pagination.totalItems}</strong> bản ghi
+            Hiển thị {from} - {to} trong tổng số{' '}
+            <strong className="tabular-nums">{pagination.totalItems}</strong> bản ghi
           </div>
+
           <div className="vdbus-datatable__pagination-actions">
+            {csvFileName && (
+              <Button variant="ghost" size="sm" onClick={handleExport} disabled={data.length === 0}>
+                <IconDownload size={14} /> Xuất CSV
+              </Button>
+            )}
+
+            {pagination.onPageSizeChange && (
+              <div className="vdbus-datatable__page-size">
+                <Select
+                  size="sm"
+                  value={String(pagination.pageSize)}
+                  onChange={(e) => pagination.onPageSizeChange?.(Number(e.target.value))}
+                  options={PAGE_SIZE_OPTIONS}
+                  aria-label="Số bản ghi mỗi trang"
+                />
+              </div>
+            )}
+
             <Button
               variant="outline"
               size="sm"

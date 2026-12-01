@@ -114,6 +114,7 @@ public class AuthService : IAuthService
 
         user.RefreshToken = refreshToken;
         user.RefreshTokenExpiryTimeUtc = DateTime.UtcNow.AddDays(7);
+        user.LastLoginAtUtc = DateTime.UtcNow;
         await _context.SaveChangesAsync(ct);
 
         return new LoginResponse

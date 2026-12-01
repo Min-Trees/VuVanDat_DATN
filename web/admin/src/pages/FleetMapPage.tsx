@@ -672,7 +672,7 @@ export const FleetMapPage: React.FC = () => {
                 center: [g.latitude, g.longitude],
                 radiusMeters: g.radiusMeters,
                 name: g.name,
-                color: g.type === 'Port' ? 'var(--vdbus-color-purple, #7c3aed)' : g.type === 'TollBooth' ? 'var(--vdbus-color-warning, #ea580c)' : 'var(--vdbus-color-info, #0284c7)',
+                color: g.type === 'Port' ? 'var(--vdbus-color-info)' : g.type === 'TollBooth' ? 'var(--vdbus-color-warning-text)' : 'var(--vdbus-color-info-text)',
               }))}
               selectedMarkerId={selectedVehicleId}
               onMarkerClick={(m) => setSelectedVehicleId(m.id)}

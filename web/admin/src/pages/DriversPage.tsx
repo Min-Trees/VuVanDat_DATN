@@ -235,8 +235,8 @@ export const DriversPage: React.FC = () => {
       header: 'Họ và tên tài xế',
       render: (val: string, row: DriverItem) => (
         <div>
-          <span style={{ fontWeight: 600, color: 'var(--vdbus-text-primary)' }}>{val}</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)' }}>
+          <span style={{ fontWeight: 600, color: 'var(--vdbus-color-text-primary)' }}>{val}</span>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
             {row.email}
           </div>
         </div>
@@ -255,7 +255,7 @@ export const DriversPage: React.FC = () => {
       render: (val: string, row: DriverItem) => (
         <div>
           <Badge variant="info">Hạng {val}</Badge>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', fontFamily: 'var(--vdbus-font-mono)', color: 'var(--vdbus-text-muted)', marginTop: '2px' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', fontFamily: 'var(--vdbus-font-mono)', color: 'var(--vdbus-color-text-muted)', marginTop: '2px' }}>
             {row.licenseNumber}
           </div>
         </div>
@@ -277,12 +277,12 @@ export const DriversPage: React.FC = () => {
             <span style={{ fontWeight: 500, fontFamily: 'var(--vdbus-font-mono)' }}>
               {row.assignedVehicle.licensePlate}
             </span>
-            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
+            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
               {row.assignedVehicle.makeModel}
             </div>
           </div>
         ) : (
-          <span style={{ color: 'var(--vdbus-text-muted)', fontStyle: 'italic' }}>Chưa gán xe</span>
+          <span style={{ color: 'var(--vdbus-color-text-muted)', fontStyle: 'italic' }}>Chưa gán xe</span>
         )
       ),
     },

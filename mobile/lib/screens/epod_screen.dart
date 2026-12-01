@@ -112,7 +112,7 @@ class _EpodScreenState extends State<EpodScreen> {
                     border: Border.all(color: VDBusColors.successText, width: 2),
                     borderRadius: BorderRadius.circular(8),
                     boxShadow: const [
-                      BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3)),
+                      BoxShadow(color: VDBusColors.shadowSm, blurRadius: 6, offset: Offset(0, 3)),
                     ],
                   ),
                   child: Column(

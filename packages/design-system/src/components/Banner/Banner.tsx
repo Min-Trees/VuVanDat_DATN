@@ -1,6 +1,6 @@
 import React from 'react';
 import { IconAlertTriangle, IconAlertCircle, IconCheck, IconClose } from '../../icons';
-import './Banner.css';
+import './Banner.scss';
 
 export type BannerVariant = 'info' | 'warning' | 'error' | 'success';
 

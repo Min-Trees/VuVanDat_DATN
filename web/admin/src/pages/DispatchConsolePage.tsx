@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   PageHeader,
   Button,
@@ -8,15 +8,22 @@ import {
   MapPanel,
   VDBusMap,
   EmptyState,
-  MockDataBadge,
   IconRefresh,
   IconTruck,
   IconMapPin,
   useToast,
 } from '@vdbus/design-system';
 import { useI18n } from '../i18n/i18nContext';
-import { apiClient } from '../services/apiClient';
+import {
+  dispatchService,
+  ordersService,
+  type DispatchRecommendation,
+  type VehicleRecommendationItem,
+  type Order,
+} from '../services/apiService';
+import './DispatchConsolePage.scss';
 
+/** Đơn hàng đang chờ điều phối - rút gọn từ Order của backend */
 interface PendingOrderItem {
   id: string;
   orderCode: string;
@@ -30,249 +37,183 @@ interface PendingOrderItem {
   freightAmountVnd: number;
 }
 
-interface RecommendationItem {
-  vehicleId: string;
-  licensePlate: string;
-  driverId: string;
-  driverName: string;
-  vehicleType: string;
-  makeModel: string;
-  maxPayloadKg: number;
-  totalScore: number;
-  capacityScore: number;
-  typeMatchScore: number;
-  proximityScore: number;
-  backhaulScore: number;
-  reasons: string[];
-  isSimulated: boolean;
+/**
+ * Ánh xạ response `.NET` (PascalCase) sang ký tự camelCase.
+ * Backend ASP.NET Core bo qua chinh sach camelCase o cac action cu the,
+ * nen frontend phai tu chuan hoa ten truoc khi dung.
+ */
+function normalizeOrder(raw: any): Order {
+  return {
+    id: raw.id ?? raw.Id,
+    orderCode: raw.orderCode ?? raw.OrderCode ?? '',
+    customerId: raw.customerId ?? raw.CustomerId ?? '',
+    customerName: raw.customerName ?? raw.CustomerName ?? raw.customer?.name ?? raw.Customer?.Name ?? '',
+    pickupAddress: raw.pickupAddress ?? raw.PickupAddress ?? '',
+    deliveryAddress: raw.deliveryAddress ?? raw.DeliveryAddress ?? '',
+    pickupAtUtc: raw.pickupAtUtc ?? raw.PickupAtUtc ?? raw.pickupWindowStartUtc ?? raw.PickupWindowStartUtc,
+    deliveryAtUtc:
+      raw.deliveryAtUtc ?? raw.DeliveryAtUtc ?? raw.deliveryWindowStartUtc ?? raw.DeliveryWindowStartUtc,
+    weightKg: raw.totalWeightKg ?? raw.TotalWeightKg ?? raw.weightKg ?? raw.WeightKg ?? 0,
+    volumeCbm: raw.totalVolumeCbm ?? raw.TotalVolumeCbm ?? raw.volumeCbm ?? raw.VolumeCbm ?? 0,
+    requiredVehicleType: raw.requiredVehicleType ?? raw.RequiredVehicleType ?? '',
+    status: raw.status ?? raw.Status ?? '',
+    assignedVehicleId: raw.assignedVehicleId ?? raw.AssignedVehicleId ?? null,
+    assignedDriverId: raw.assignedDriverId ?? raw.AssignedDriverId ?? null,
+    createdAtUtc: raw.createdAtUtc ?? raw.CreatedAtUtc ?? '',
+  };
 }
 
-const fallbackPendingOrders: PendingOrderItem[] = [
-  {
-    id: 'o2222222-2222-2222-2222-222222222222',
-    orderCode: 'DH-20261024-9041',
-    customerName: 'Thép Hòa Phát Dung Quất',
-    pickupAddress: 'KKT Dung Quất, Bình Sơn, Quảng Ngãi',
-    deliveryAddress: 'Công trường Cầu Sông Hàn, Đà Nẵng',
-    totalWeightKg: 24000,
-    totalVolumeCbm: 18,
-    pickupWindow: '24/10 09:00 - 12:00',
-    deliveryWindow: '24/10 16:00 - 19:00',
-    freightAmountVnd: 12500000,
-  },
-  {
-    id: 'o4444444-4444-4444-4444-444444444444',
-    orderCode: 'DH-20261024-5519',
-    customerName: 'Vinamilk Chi nhánh ĐN',
-    pickupAddress: 'KCN Hòa Khánh, Liên Chiểu, Đà Nẵng',
-    deliveryAddress: 'Đại lý Sữa Tam Kỳ, Quảng Nam',
-    totalWeightKg: 6200,
-    totalVolumeCbm: 28,
-    pickupWindow: '24/10 10:30 - 12:30',
-    deliveryWindow: '24/10 14:00 - 16:00',
-    freightAmountVnd: 3800000,
-  },
-  {
-    id: 'o5555555-5555-5555-5555-555555555555',
-    orderCode: 'DH-20261024-6721',
-    customerName: 'Dệt Kim Viễn Đông',
-    pickupAddress: 'KCN Điện Nam - Điện Ngọc, Quảng Nam',
-    deliveryAddress: 'Cảng Chu Lai, Núi Thành, Quảng Nam',
-    totalWeightKg: 8500,
-    totalVolumeCbm: 40,
-    pickupWindow: '24/10 13:00 - 15:00',
-    deliveryWindow: '24/10 17:00 - 19:00',
-    freightAmountVnd: 5600000,
-  },
-];
-
-const fallbackRecommendations: Record<string, RecommendationItem[]> = {
-  'o2222222-2222-2222-2222-222222222222': [
-    {
-      vehicleId: 'v2222222-2222-2222-2222-222222222222',
-      licensePlate: '43H-012.88',
-      driverId: 'd1111111-1111-1111-1111-111111111111',
-      driverName: 'Nguyễn Văn Tuấn',
-      vehicleType: 'Container / Đầu kéo',
-      makeModel: 'Hyundai HD320',
-      maxPayloadKg: 30000,
-      totalScore: 92.5,
-      capacityScore: 33.5, // max 35
-      typeMatchScore: 25.0, // max 25
-      proximityScore: 18.0, // max 20
-      backhaulScore: 16.0, // max 20
-      reasons: [
-        'Tải trọng 30.0 tấn đáp ứng trọn vẹn 24.0 tấn thép (tỷ lệ tải 80.0%)',
-        'Loại xe sơ-mi rơ-moóc chuyên dụng phù hợp hàng vật liệu xây dựng',
-        'Cự ly hiện tại 14.5 km so với điểm bốc hàng Dung Quất',
-        'Có đơn hàng dự kiến chiều về Đà Nẵng - Quảng Ngãi',
-      ],
-      isSimulated: true,
-    },
-    {
-      vehicleId: 'v4444444-4444-4444-4444-444444444444',
-      licensePlate: '92C-156.40',
-      driverId: 'd4444444-4444-4444-4444-444444444444',
-      driverName: 'Phạm Đức Mạnh',
-      vehicleType: 'Tải thùng bạt',
-      makeModel: 'Thaco Auman C160',
-      maxPayloadKg: 9100,
-      totalScore: 28.0,
-      capacityScore: 0.0, // Quá tải!
-      typeMatchScore: 12.0,
-      proximityScore: 16.0,
-      backhaulScore: 0.0,
-      reasons: [
-        'Không khuyến nghị: Tải trọng xe (9.1 tấn) thấp hơn trọng lượng hàng (24.0 tấn)',
-        'Cần chuyên gia điều phối tách làm 3 chuyến hoặc chọn xe trọng tải lớn hơn',
-      ],
-      isSimulated: true,
-    },
-  ],
-  'o4444444-4444-4444-4444-444444444444': [
-    {
-      vehicleId: 'v1111111-1111-1111-1111-111111111111',
-      licensePlate: '43C-189.24',
-      driverId: 'd2222222-2222-2222-2222-222222222222',
-      driverName: 'Trần Văn Hoàng',
-      vehicleType: 'Tải thùng kín',
-      makeModel: 'Hino 500 FG8JJ7A',
-      maxPayloadKg: 8500,
-      totalScore: 89.0,
-      capacityScore: 32.0,
-      typeMatchScore: 25.0,
-      proximityScore: 19.0,
-      backhaulScore: 13.0,
-      reasons: [
-        'Tải trọng 8.5 tấn đáp ứng tối ưu đơn hàng 6.2 tấn (tỷ lệ 73%)',
-        'Thùng kín sạch sẽ đạt tiêu chuẩn vận chuyển thực phẩm đóng hộp',
-        'Xe đang đỗ tại bãi Hòa Khánh, cự ly tiếp cận 2.8 km',
-      ],
-      isSimulated: true,
-    },
-  ],
-};
+function formatWindow(value?: string): string {
+  if (!value) return '-';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
 
 export const DispatchConsolePage: React.FC = () => {
-  const { formatCurrencyVnd } = useI18n();
+  const { t, formatCurrencyVnd, formatNumber } = useI18n();
   const { addToast } = useToast();
-  const [pendingOrders, setPendingOrders] = useState<PendingOrderItem[]>(fallbackPendingOrders);
-  const [selectedOrderId, setSelectedOrderId] = useState<string>(fallbackPendingOrders[0].id);
-  const [recommendations, setRecommendations] = useState<RecommendationItem[]>(
-    fallbackRecommendations[fallbackPendingOrders[0].id] || []
-  );
+
+  const [pendingOrders, setPendingOrders] = useState<PendingOrderItem[]>([]);
+  const [selectedOrderId, setSelectedOrderId] = useState<string>('');
+  const [recommendations, setRecommendations] = useState<VehicleRecommendationItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(true);
   const [isAssigning, setIsAssigning] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const selectedOrder = pendingOrders.find((o) => o.id === selectedOrderId);
+  const selectedOrder = useMemo(
+    () => pendingOrders.find((o) => o.id === selectedOrderId),
+    [pendingOrders, selectedOrderId]
+  );
 
+  // -------------------------------------------------------------------------
+  // Tai don hang cho tu phia backend
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadOrders = async () => {
+      setIsLoadingOrders(true);
+      setLoadError(null);
+      try {
+        const raw = await ordersService.getOrders();
+        if (cancelled) return;
+
+        const mapped: PendingOrderItem[] = raw.map((rawOrder) => {
+          const o = normalizeOrder(rawOrder);
+          return {
+            id: o.id,
+            orderCode: o.orderCode,
+            customerName: o.customerName || t('app.noData'),
+            pickupAddress: o.pickupAddress,
+            deliveryAddress: o.deliveryAddress,
+            totalWeightKg: o.weightKg,
+            totalVolumeCbm: o.volumeCbm,
+            pickupWindow: formatWindow(o.pickupAtUtc),
+            deliveryWindow: formatWindow(o.deliveryAtUtc),
+            freightAmountVnd: (rawOrder as any).freightAmountVnd ?? 0,
+          };
+        });
+
+        setPendingOrders(mapped);
+        if (mapped.length > 0) {
+          setSelectedOrderId(mapped[0].id);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error ? err.message : 'Không thể tải danh sách đơn hàng từ máy chủ.'
+        );
+      } finally {
+        if (!cancelled) setIsLoadingOrders(false);
+      }
+    };
+
+    loadOrders();
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
+
+  // -------------------------------------------------------------------------
+  // Tai khuyến nghị phương tiện cho đơn đang chọn
+  // -------------------------------------------------------------------------
   const fetchRecommendations = async (orderId: string) => {
     setIsLoading(true);
     try {
-      const res = await apiClient.get<any>(`/dispatch/recommendations/${orderId}`);
-      if (res.data?.rankedVehicles && Array.isArray(res.data.rankedVehicles)) {
-        setRecommendations(res.data.rankedVehicles);
-      } else {
-        setRecommendations(fallbackRecommendations[orderId] || []);
-      }
+      const res: DispatchRecommendation = await dispatchService.getRecommendations(orderId);
+      setRecommendations(res?.recommendedVehicles ?? []);
     } catch {
-      setRecommendations(fallbackRecommendations[orderId] || []);
+      setRecommendations([]);
+      addToast(t('dispatch.noRecommendation'), 'warning');
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    const fetchPendingOrders = async () => {
-      try {
-        const res = await apiClient.get<any[]>('/orders');
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          const mapped: PendingOrderItem[] = res.data.map((o) => ({
-            id: o.id,
-            orderCode: o.orderCode,
-            customerName: o.customer?.name || 'Khách hàng VDBus',
-            pickupAddress: o.pickupAddress,
-            deliveryAddress: o.deliveryAddress,
-            totalWeightKg: o.totalWeightKg,
-            totalVolumeCbm: o.totalVolumeCbm,
-            pickupWindow: `${new Date(o.pickupWindowStartUtc).toLocaleDateString('vi-VN')} ${new Date(o.pickupWindowStartUtc).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`,
-            deliveryWindow: `${new Date(o.deliveryWindowStartUtc).toLocaleDateString('vi-VN')} ${new Date(o.deliveryWindowStartUtc).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`,
-            freightAmountVnd: o.freightAmountVnd,
-          }));
-          setPendingOrders(mapped);
-          if (mapped.length > 0) {
-            setSelectedOrderId(mapped[0].id);
-          }
-        }
-      } catch {
-        // Keep fallback
-      }
-    };
-    fetchPendingOrders();
-  }, []);
-
-  useEffect(() => {
     if (selectedOrderId) {
       fetchRecommendations(selectedOrderId);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOrderId]);
 
-  const handleSelectOrder = (orderId: string) => {
-    setSelectedOrderId(orderId);
-  };
-
-  const handleAssignVehicle = async (rec: RecommendationItem) => {
+  // -------------------------------------------------------------------------
+  // Phan cong phuong tien + tai xe
+  // -------------------------------------------------------------------------
+  const handleAssignVehicle = async (rec: VehicleRecommendationItem) => {
     if (!selectedOrder) return;
     setIsAssigning(true);
     try {
-      await apiClient.post('/dispatch/assign', {
+      await dispatchService.assignVehicleAndDriver({
         orderId: selectedOrder.id,
         vehicleId: rec.vehicleId,
-        driverId: rec.driverId,
-        notes: `Điều xe tự động từ khuyến nghị bàn điều phối (Điểm: ${rec.totalScore.toFixed(0)}/100)`,
+        driverId: rec.driverId ?? '',
       });
 
       addToast(
-        `Gán xe ${rec.licensePlate} (${rec.driverName}) cho đơn ${selectedOrder.orderCode} thành công!`,
+        `${t('dispatch.assignSuccess')}: ${rec.licensePlate} - ${rec.driverName}`,
         'success'
       );
 
-      // Cập nhật danh sách đơn chờ
-      setPendingOrders((prev) => prev.filter((o) => o.id !== selectedOrder.id));
       const remaining = pendingOrders.filter((o) => o.id !== selectedOrder.id);
-      if (remaining.length > 0) {
-        setSelectedOrderId(remaining[0].id);
-      }
-    } catch {
-      // Local fallback for offline simulation
+      setPendingOrders(remaining);
+      setSelectedOrderId(remaining.length > 0 ? remaining[0].id : '');
+      setRecommendations([]);
+    } catch (err) {
       addToast(
-        `Đã gán xe ${rec.licensePlate} cho đơn ${selectedOrder.orderCode} (chế độ mô phỏng)`,
-        'info'
+        err instanceof Error ? err.message : t('dispatch.assignFailed'),
+        'error'
       );
-      setPendingOrders((prev) => prev.filter((o) => o.id !== selectedOrder.id));
-      const remaining = pendingOrders.filter((o) => o.id !== selectedOrder.id);
-      if (remaining.length > 0) {
-        setSelectedOrderId(remaining[0].id);
-      }
     } finally {
       setIsAssigning(false);
     }
   };
 
   return (
-    <div>
+    <div className="vdbus-dispatch">
       <PageHeader
-        title="Bàn Điều Phối Chia Đôi"
-        subtitle="Thuật toán gợi ý minh bạch 4 yếu tố: Tải trọng (35%), Loại xe (25%), Cự ly tiếp cận (20%), Khớp chuyến về (20%)"
-        breadcrumbs={[{ label: 'Vận hành' }, { label: 'Bàn điều phối' }]}
+        title={t('dispatch.title')}
+        subtitle={t('dispatch.subtitle')}
+        breadcrumbs={[
+          { label: t('nav.group.operations') },
+          { label: t('nav.dispatch') },
+        ]}
         actions={
           <Button
             variant="outline"
             size="sm"
             onClick={() => selectedOrderId && fetchRecommendations(selectedOrderId)}
-            disabled={isLoading}
+            disabled={isLoading || !selectedOrderId}
           >
-            <IconRefresh size={14} /> Làm mới gợi ý
+            <IconRefresh size={14} /> {t('common.refresh')}
           </Button>
         }
       />
@@ -280,28 +221,28 @@ export const DispatchConsolePage: React.FC = () => {
       <SplitPane
         leftWidth="400px"
         left={
-          <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-            <div
-              style={{
-                padding: '12px',
-                borderBottom: '1px solid var(--vdbus-border-subtle)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <strong style={{ fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-text-primary)' }}>
-                Đơn hàng chờ điều xe ({pendingOrders.length})
+          <div className="vdbus-dispatch__queue">
+            <div className="vdbus-dispatch__queue-header">
+              <strong className="vdbus-dispatch__queue-title">
+                {t('dispatch.selectOrder')} ({pendingOrders.length})
               </strong>
-              <Badge variant="warning">Hàng đợi</Badge>
+              <Badge variant="warning">{t('status.pending')}</Badge>
             </div>
 
-            <div style={{ overflowY: 'auto', flex: 1 }}>
-              {pendingOrders.length === 0 ? (
+            <div className="vdbus-dispatch__queue-list">
+              {isLoadingOrders ? (
+                <div style={{ padding: '24px' }}>
+                  <EmptyState title={t('app.loading')} description="" />
+                </div>
+              ) : loadError ? (
+                <div style={{ padding: '24px' }}>
+                  <EmptyState title={t('app.error')} description={loadError} />
+                </div>
+              ) : pendingOrders.length === 0 ? (
                 <div style={{ padding: '24px' }}>
                   <EmptyState
-                    title="Không có đơn chờ"
-                    description="Hiện tại toàn bộ đơn hàng đều đã được phân bổ phương tiện vận chuyển."
+                    title={t('dispatch.noRecommendation')}
+                    description={t('dispatch.selectOrder')}
                   />
                 </div>
               ) : (
@@ -310,69 +251,36 @@ export const DispatchConsolePage: React.FC = () => {
                   return (
                     <div
                       key={order.id}
-                      onClick={() => handleSelectOrder(order.id)}
-                      style={{
-                        padding: '12px 14px',
-                        borderBottom: '1px solid var(--vdbus-border-subtle)',
-                        backgroundColor: isSelected
-                          ? 'var(--vdbus-surface-tertiary)'
-                          : 'var(--vdbus-surface-primary)',
-                        borderLeft: isSelected
-                          ? '3px solid var(--vdbus-color-primary-500)'
-                          : '3px solid transparent',
-                        cursor: 'pointer',
-                        transition: 'background-color 0.15s ease',
+                      className={`vdbus-dispatch__order ${isSelected ? 'vdbus-dispatch__order--selected' : ''}`}
+                      onClick={() => setSelectedOrderId(order.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedOrderId(order.id);
+                        }
                       }}
+                      role="button"
+                      tabIndex={0}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span
-                          style={{
-                            fontWeight: 600,
-                            fontFamily: 'var(--vdbus-font-mono)',
-                            color: 'var(--vdbus-color-primary-600)',
-                            fontSize: 'var(--vdbus-font-size-sm)',
-                          }}
-                        >
-                          {order.orderCode}
-                        </span>
-                        <span style={{ fontSize: 'var(--vdbus-font-size-xs)', fontFamily: 'var(--vdbus-font-mono)', fontWeight: 500 }}>
-                          {(order.totalWeightKg / 1000).toFixed(1)} tấn
+                      <div className="vdbus-dispatch__order-top">
+                        <span className="vdbus-dispatch__order-code">{order.orderCode}</span>
+                        <span className="vdbus-dispatch__order-weight">
+                          {formatNumber(order.totalWeightKg / 1000, 1)} t
                         </span>
                       </div>
 
-                      <div
-                        style={{
-                          fontSize: 'var(--vdbus-font-size-xs)',
-                          fontWeight: 500,
-                          color: 'var(--vdbus-text-primary)',
-                          marginTop: '4px',
-                        }}
-                      >
-                        {order.customerName}
-                      </div>
+                      <div className="vdbus-dispatch__order-customer">{order.customerName}</div>
 
-                      <div
-                        style={{
-                          fontSize: 'var(--vdbus-font-size-xs)',
-                          color: 'var(--vdbus-text-secondary)',
-                          marginTop: '4px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                        }}
-                      >
+                      <div className="vdbus-dispatch__order-route">
                         <IconMapPin size={12} />
-                        <span>{order.pickupAddress.split(',')[0]} &rarr; {order.deliveryAddress.split(',')[0]}</span>
+                        <span>
+                          {order.pickupAddress.split(',')[0]} &rarr;{' '}
+                          {order.deliveryAddress.split(',')[0]}
+                        </span>
                       </div>
 
-                      <div
-                        style={{
-                          fontSize: 'var(--vdbus-font-size-xs)',
-                          color: 'var(--vdbus-text-muted)',
-                          marginTop: '2px',
-                        }}
-                      >
-                        Khung giờ: {order.pickupWindow}
+                      <div className="vdbus-dispatch__order-window">
+                        {order.pickupWindow}
                       </div>
                     </div>
                   );
@@ -382,61 +290,52 @@ export const DispatchConsolePage: React.FC = () => {
           </div>
         }
         right={
-          <div style={{ padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="vdbus-dispatch__detail">
             {selectedOrder ? (
               <>
-                {/* Thông tin đơn đang chọn */}
-                <div
-                  style={{
-                    padding: '14px',
-                    background: 'var(--vdbus-surface-secondary)',
-                    borderRadius: '6px',
-                    border: '1px solid var(--vdbus-border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                {/* Thong tin don dang chon */}
+                <div className="vdbus-dispatch__summary">
+                  <div className="vdbus-dispatch__summary-top">
                     <div>
-                      <strong style={{ fontSize: 'var(--vdbus-font-size-base)', color: 'var(--vdbus-text-primary)' }}>
+                      <strong className="vdbus-dispatch__summary-title">
                         {selectedOrder.orderCode} - {selectedOrder.customerName}
                       </strong>
                     </div>
-                    <span style={{ fontFamily: 'var(--vdbus-font-mono)', fontWeight: 600, color: 'var(--vdbus-color-primary-600)' }}>
+                    <span className="vdbus-dispatch__summary-freight">
                       {formatCurrencyVnd(selectedOrder.freightAmountVnd)}
                     </span>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(4, 1fr)',
-                      gap: '8px',
-                      fontSize: 'var(--vdbus-font-size-xs)',
-                      color: 'var(--vdbus-text-secondary)',
-                    }}
-                  >
+                  <div className="vdbus-dispatch__summary-stats">
                     <div>
-                      <strong>Trọng lượng:</strong> {(selectedOrder.totalWeightKg / 1000).toFixed(1)} tấn ({selectedOrder.totalWeightKg.toLocaleString()} kg)
+                      <strong>{t('common.weight')}:</strong>{' '}
+                      {formatNumber(selectedOrder.totalWeightKg / 1000, 1)} t (
+                      {formatNumber(selectedOrder.totalWeightKg)} kg)
                     </div>
                     <div>
-                      <strong>Thể tích:</strong> {selectedOrder.totalVolumeCbm} m³
+                      <strong>{t('common.volume')}:</strong> {selectedOrder.totalVolumeCbm} m&sup3;
                     </div>
                     <div>
-                      <strong>Lấy hàng:</strong> {selectedOrder.pickupWindow}
+                      <strong>{t('orders.pickupTime')}:</strong> {selectedOrder.pickupWindow}
                     </div>
                     <div>
-                      <strong>Giao hàng:</strong> {selectedOrder.deliveryWindow}
+                      <strong>{t('orders.deliveryTime')}:</strong> {selectedOrder.deliveryWindow}
                     </div>
                   </div>
 
-                  <div style={{ marginTop: '10px', fontSize: 'var(--vdbus-font-size-xs)' }}>
-                    <div><strong>Điểm lấy:</strong> {selectedOrder.pickupAddress}</div>
-                    <div style={{ marginTop: '2px' }}><strong>Điểm giao:</strong> {selectedOrder.deliveryAddress}</div>
+                  <div className="vdbus-dispatch__summary-addresses">
+                    <div>
+                      <strong>{t('orders.pickup')}:</strong> {selectedOrder.pickupAddress}
+                    </div>
+                    <div>
+                      <strong>{t('orders.delivery')}:</strong> {selectedOrder.deliveryAddress}
+                    </div>
                   </div>
                 </div>
 
-                {/* Bản đồ hành trình có thể thu gọn */}
+                {/* Ban do hanh trinh */}
                 <MapPanel
-                  title={`Hành trình điều xe: ${selectedOrder.orderCode}`}
+                  title={`${t('dispatch.title')} - ${selectedOrder.orderCode}`}
                   height={260}
                   isCollapsible={true}
                   defaultExpanded={true}
@@ -451,7 +350,7 @@ export const DispatchConsolePage: React.FC = () => {
                         id: 'pickup',
                         lat: 16.074,
                         lng: 108.153,
-                        title: 'Điểm lấy hàng',
+                        title: t('orders.pickup'),
                         subtitle: selectedOrder.pickupAddress,
                         status: 'Pickup',
                       },
@@ -459,7 +358,7 @@ export const DispatchConsolePage: React.FC = () => {
                         id: 'delivery',
                         lat: 16.068,
                         lng: 108.212,
-                        title: 'Điểm giao hàng',
+                        title: t('orders.delivery'),
                         subtitle: selectedOrder.deliveryAddress,
                         status: 'Delivery',
                       },
@@ -469,132 +368,133 @@ export const DispatchConsolePage: React.FC = () => {
                         id: 'route',
                         points: [
                           [16.074, 108.153],
-                          [16.075, 108.170],
-                          [16.065, 108.190],
+                          [16.075, 108.17],
+                          [16.065, 108.19],
                           [16.068, 108.212],
                         ],
-                        color: 'var(--vdbus-color-primary, #2563eb)',
+                        color: 'var(--vdbus-color-primary)',
                         weight: 4,
                       },
                     ]}
                   />
                 </MapPanel>
 
-                {/* Danh sách xe khuyến nghị theo công thức minh bạch */}
+                {/* Bang xep hang phuong tien khuyen nghi */}
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                    <h3 style={{ margin: 0, fontSize: 'var(--vdbus-font-size-base)', fontWeight: 600 }}>
-                      Bảng xếp hạng phương tiện khuyến nghị
+                  <div className="vdbus-dispatch__ranking-header">
+                    <h3 className="vdbus-dispatch__ranking-title">
+                      {t('dispatch.recommendations')}
                     </h3>
-                    <span style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
-                      Tính toán tự động theo thời gian thực
-                    </span>
+                    <span className="vdbus-cell__muted">{t('dispatch.subtitle')}</span>
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    {recommendations.length === 0 ? (
+                  <div className="vdbus-dispatch__ranking-list">
+                    {isLoading ? (
+                      <EmptyState title={t('app.loading')} description="" />
+                    ) : recommendations.length === 0 ? (
                       <EmptyState
-                        title="Không tìm thấy xe phù hợp"
-                        description="Hiện không có phương tiện nào đáp ứng tải trọng hoặc đang trong khu vực lân cận."
+                        title={t('dispatch.noRecommendation')}
+                        description={t('dispatch.noRecommendation')}
                       />
                     ) : (
                       recommendations.map((rec, index) => {
-                        const isOverloaded = rec.totalScore < 40;
+                        const isOverloaded = rec.isOverweight || rec.totalScore < 40;
                         return (
                           <div
                             key={rec.vehicleId}
-                            style={{
-                              padding: '14px',
-                              borderRadius: '6px',
-                              border: isOverloaded
-                                ? '1px solid var(--vdbus-border-subtle)'
-                                : '1px solid var(--vdbus-border-default)',
-                              background: 'var(--vdbus-surface-primary)',
-                              boxShadow: isOverloaded ? 'none' : 'var(--vdbus-shadow-sm)',
-                            }}
+                            className={`vdbus-dispatch__vehicle ${isOverloaded ? 'vdbus-dispatch__vehicle--overloaded' : ''}`}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
+                            <div className="vdbus-dispatch__vehicle-top">
                               <div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                  <Badge variant={index === 0 && !isOverloaded ? 'success' : 'neutral'}>
-                                    Ưu tiên #{index + 1}
+                                <div className="vdbus-dispatch__vehicle-identity">
+                                  <Badge
+                                    variant={index === 0 && !isOverloaded ? 'success' : 'neutral'}
+                                  >
+                                    #{index + 1}
                                   </Badge>
-                                  <span style={{ fontWeight: 600, fontFamily: 'var(--vdbus-font-mono)', fontSize: 'var(--vdbus-font-size-base)' }}>
+                                  <span className="vdbus-dispatch__vehicle-plate">
                                     {rec.licensePlate}
                                   </span>
-                                  {rec.isSimulated && <MockDataBadge />}
+                                  {rec.isBackhaulCandidate && (
+                                    <Badge variant="info">{t('dispatch.backhaulCandidate')}</Badge>
+                                  )}
+                                  {rec.isOverweight && (
+                                    <Badge variant="error">{t('dispatch.overweight')}</Badge>
+                                  )}
                                 </div>
-                                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)', marginTop: '4px' }}>
-                                  Tài xế: <strong>{rec.driverName}</strong> | Loại: {rec.vehicleType} ({rec.makeModel}) | Tải max: {(rec.maxPayloadKg / 1000).toFixed(1)} tấn
+                                <div className="vdbus-dispatch__vehicle-meta">
+                                  {t('drivers.fullName')}: <strong>{rec.driverName}</strong> |{' '}
+                                  {rec.vehicleType} | {t('dispatch.distanceKm')}:{' '}
+                                  {formatNumber(rec.distanceKm, 1)} km |{' '}
+                                  {t('dispatch.capacityUtilization')}:{' '}
+                                  {formatNumber(rec.capacityUtilizationPercent, 1)}%
                                 </div>
                               </div>
 
-                              <div style={{ width: '160px', textAlign: 'right' }}>
-                                <ScoreMeter score={rec.totalScore} label="Độ khớp" />
+                              <div className="vdbus-dispatch__vehicle-score">
+                                <ScoreMeter score={rec.totalScore} label={t('dispatch.totalScore')} />
                               </div>
                             </div>
 
-                            {/* Chi tiết 4 thành phần điểm minh bạch */}
-                            <div
-                              style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(4, 1fr)',
-                                gap: '8px',
-                                padding: '8px',
-                                background: 'var(--vdbus-surface-secondary)',
-                                borderRadius: '4px',
-                                fontSize: 'var(--vdbus-font-size-xs)',
-                                margin: '8px 0',
-                              }}
-                            >
+                            {/* Chi tiet 4 thanh phan diem minh bach */}
+                            <div className="vdbus-dispatch__score-grid">
                               <div>
-                                <span style={{ color: 'var(--vdbus-text-muted)', display: 'block' }}>Tải trọng (35%)</span>
-                                <strong style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{rec.capacityScore.toFixed(1)}/35</strong>
+                                <span className="vdbus-dispatch__score-label">
+                                  {t('dispatch.capacityScore')} (35%)
+                                </span>
+                                <strong className="vdbus-dispatch__score-value">
+                                  {formatNumber(rec.capacityScore, 1)}/35
+                                </strong>
                               </div>
                               <div>
-                                <span style={{ color: 'var(--vdbus-text-muted)', display: 'block' }}>Loại xe (25%)</span>
-                                <strong style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{rec.typeMatchScore.toFixed(1)}/25</strong>
+                                <span className="vdbus-dispatch__score-label">
+                                  {t('dispatch.typeScore')} (25%)
+                                </span>
+                                <strong className="vdbus-dispatch__score-value">
+                                  {formatNumber(rec.typeScore, 1)}/25
+                                </strong>
                               </div>
                               <div>
-                                <span style={{ color: 'var(--vdbus-text-muted)', display: 'block' }}>Cự ly (20%)</span>
-                                <strong style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{rec.proximityScore.toFixed(1)}/20</strong>
+                                <span className="vdbus-dispatch__score-label">
+                                  {t('dispatch.distanceScore')} (20%)
+                                </span>
+                                <strong className="vdbus-dispatch__score-value">
+                                  {formatNumber(rec.distanceScore, 1)}/20
+                                </strong>
                               </div>
                               <div>
-                                <span style={{ color: 'var(--vdbus-text-muted)', display: 'block' }}>Chuyến về (20%)</span>
-                                <strong style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{rec.backhaulScore.toFixed(1)}/20</strong>
+                                <span className="vdbus-dispatch__score-label">
+                                  {t('dispatch.backhaulScore')} (20%)
+                                </span>
+                                <strong className="vdbus-dispatch__score-value">
+                                  {formatNumber(rec.backhaulScore, 1)}/20
+                                </strong>
                               </div>
                             </div>
 
-                            {/* Lý do minh bạch */}
-                            <div style={{ margin: '8px 0', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                              {rec.reasons.map((reason, rIdx) => (
-                                <div
-                                  key={rIdx}
-                                  style={{
-                                    fontSize: 'var(--vdbus-font-size-xs)',
-                                    color: reason.includes('Không khuyến nghị')
-                                      ? 'var(--vdbus-color-error-600)'
-                                      : 'var(--vdbus-text-secondary)',
-                                    display: 'flex',
-                                    alignItems: 'baseline',
-                                    gap: '6px',
-                                  }}
-                                >
-                                  <span style={{ fontSize: '10px' }}>&bull;</span>
-                                  <span>{reason}</span>
-                                </div>
-                              ))}
-                            </div>
+                            {/* Ly do minh bach */}
+                            {rec.breakdownReasons?.length > 0 && (
+                              <div className="vdbus-dispatch__reasons">
+                                {rec.breakdownReasons.map((reason, rIdx) => (
+                                  <div
+                                    key={rIdx}
+                                    className={`vdbus-dispatch__reason ${reason.toLowerCase().includes('không') ? 'vdbus-dispatch__reason--negative' : ''}`}
+                                  >
+                                    <span className="vdbus-dispatch__reason__bullet">&bull;</span>
+                                    <span>{reason}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
 
-                            {/* Nút hành động gán xe */}
-                            <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
+                            <div className="vdbus-dispatch__vehicle-actions">
                               <Button
                                 variant={index === 0 && !isOverloaded ? 'primary' : 'outline'}
                                 size="sm"
                                 disabled={isAssigning || isOverloaded}
                                 onClick={() => handleAssignVehicle(rec)}
                               >
-                                <IconTruck size={14} /> Gán xe & Lập chuyến xe
+                                <IconTruck size={14} /> {t('common.assignVehicle')}
                               </Button>
                             </div>
                           </div>
@@ -606,8 +506,8 @@ export const DispatchConsolePage: React.FC = () => {
               </>
             ) : (
               <EmptyState
-                title="Chọn đơn hàng"
-                description="Chọn một đơn hàng bên trái để hệ thống hiển thị xếp hạng khuyến nghị điều xe minh bạch."
+                title={t('dispatch.selectOrder')}
+                description={t('dispatch.subtitle')}
               />
             )}
           </div>

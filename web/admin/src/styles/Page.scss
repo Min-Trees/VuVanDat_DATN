@@ -1,0 +1,371 @@
+// ============================================================================
+// VDBUS PAGE LAYOUT - Shared patterns cho tat ca trang nghiep vu
+// Dung chung: bo cuc trang, the KPI, thanh cong cu, the du lieu phu
+// ============================================================================
+@use 'vdbus-foundation' as *;
+
+// --------------------------------------------------------------------------
+// Trang chu - container dung chung
+// --------------------------------------------------------------------------
+.vdbus-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-5);
+}
+
+// --------------------------------------------------------------------------
+// The KPI (Executive Scorecards)
+// --------------------------------------------------------------------------
+.vdbus-kpi-grid {
+  @include auto-grid(240px);
+}
+
+.vdbus-kpi {
+  padding: var(--vdbus-space-4);
+
+  @include surface-card;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--vdbus-space-2);
+    gap: var(--vdbus-space-2);
+  }
+
+  &__label {
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-muted);
+    font-weight: var(--vdbus-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  &__value {
+    font-size: 28px;
+    font-weight: var(--vdbus-font-weight-bold);
+    color: var(--vdbus-color-text-primary);
+    line-height: 1.15;
+
+    @include tabular;
+  }
+
+  &__value--success {
+    color: var(--vdbus-color-success);
+  }
+
+  &__value--primary {
+    color: var(--vdbus-color-primary);
+  }
+
+  &__value--error {
+    color: var(--vdbus-color-error);
+  }
+
+  &__hint {
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-secondary);
+    margin-top: var(--vdbus-space-1);
+    line-height: 1.45;
+  }
+}
+
+// --------------------------------------------------------------------------
+// Panel / the noi dung
+// --------------------------------------------------------------------------
+.vdbus-panel {
+  @include surface-card;
+
+  padding: var(--vdbus-space-4);
+
+  &__header {
+    margin-bottom: var(--vdbus-space-3);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--vdbus-space-3);
+    flex-wrap: wrap;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: var(--vdbus-font-size-md);
+    font-weight: var(--vdbus-font-weight-semibold);
+    color: var(--vdbus-color-text-primary);
+  }
+
+  &__subtitle {
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-muted);
+    margin-top: 2px;
+  }
+
+  &__actions {
+    display: flex;
+    gap: var(--vdbus-space-2);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+}
+
+// --------------------------------------------------------------------------
+// Thanh cong cu (filter toolbar)
+// --------------------------------------------------------------------------
+.vdbus-toolbar {
+  margin-bottom: var(--vdbus-space-4);
+  display: flex;
+  gap: var(--vdbus-space-3);
+  align-items: center;
+  flex-wrap: wrap;
+
+  &__search {
+    width: 320px;
+    max-width: 100%;
+  }
+
+  &__filter {
+    width: 200px;
+    max-width: 100%;
+  }
+}
+
+// --------------------------------------------------------------------------
+// Tien do (progress bar)
+// --------------------------------------------------------------------------
+.vdbus-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+
+  &__track {
+    flex: 1;
+    height: 6px;
+    background-color: var(--vdbus-color-bg-subtle);
+    border-radius: var(--vdbus-radius-full);
+    overflow: hidden;
+  }
+
+  &__bar {
+    height: 100%;
+    background-color: var(--vdbus-color-primary);
+    transition: width $duration-slow $ease-standard;
+  }
+
+  &__bar--complete {
+    background-color: var(--vdbus-color-success);
+  }
+
+  &__label {
+    font-size: var(--vdbus-font-size-xs);
+    font-weight: var(--vdbus-font-weight-semibold);
+
+    @include tabular;
+
+    min-width: 36px;
+    text-align: right;
+  }
+}
+
+// --------------------------------------------------------------------------
+// The du lieu phu trong bang (cell phu)
+// --------------------------------------------------------------------------
+.vdbus-cell {
+  &__primary {
+    font-weight: var(--vdbus-font-weight-semibold);
+    color: var(--vdbus-color-text-primary);
+  }
+
+  &__mono {
+    font-family: var(--vdbus-font-mono);
+    font-weight: var(--vdbus-font-weight-semibold);
+    color: var(--vdbus-color-primary);
+  }
+
+  &__sub {
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-secondary);
+    margin-top: 2px;
+  }
+
+  &__muted {
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-muted);
+  }
+
+  &__empty {
+    color: var(--vdbus-color-text-muted);
+    font-style: italic;
+  }
+
+  &__route {
+    max-width: 300px;
+  }
+}
+
+// --------------------------------------------------------------------------
+// Luoi hai / ba cot
+// --------------------------------------------------------------------------
+.vdbus-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vdbus-space-3);
+}
+
+.vdbus-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--vdbus-space-3);
+}
+
+// --------------------------------------------------------------------------
+// Chip (nhan / the goi y)
+//
+// --------------------------------------------------------------------------
+.vdbus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vdbus-space-1);
+  padding: var(--vdbus-space-2) var(--vdbus-space-3);
+  background-color: var(--vdbus-color-bg-subtle);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  border-radius: var(--vdbus-radius-md);
+  font-family: var(--vdbus-font-family);
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color $duration-fast ease, border-color $duration-fast ease;
+
+  &:hover:not(:disabled) {
+    background-color: var(--vdbus-color-bg-hover);
+    border-color: var(--vdbus-color-border-default);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  &--sm {
+    padding: 2px var(--vdbus-space-2);
+    border-radius: var(--vdbus-radius-sm);
+    cursor: default;
+  }
+}
+
+// --------------------------------------------------------------------------
+// Copilot chat
+// --------------------------------------------------------------------------
+.vdbus-copilot-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-3);
+  min-height: 380px;
+  max-height: 60vh;
+  overflow-y: auto;
+
+  @include scrollbar-thin;
+}
+
+.vdbus-copilot-msg {
+  align-self: flex-start;
+  max-width: 85%;
+  border-radius: var(--vdbus-radius-md);
+  padding: var(--vdbus-space-3) var(--vdbus-space-4);
+  font-size: var(--vdbus-font-size-sm);
+  line-height: 1.6;
+  background-color: var(--vdbus-color-bg-subtle);
+  color: var(--vdbus-color-text-primary);
+
+  &--user {
+    align-self: flex-end;
+    background-color: var(--vdbus-color-primary);
+    color: var(--vdbus-color-text-inverse);
+  }
+
+  &--error {
+    background-color: var(--vdbus-color-error-bg);
+    color: var(--vdbus-color-error-text);
+    border: var(--vdbus-border-width) solid var(--vdbus-color-error-border);
+  }
+
+  &__body {
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  &__sources {
+    margin-top: var(--vdbus-space-2);
+    padding-top: var(--vdbus-space-2);
+    border-top: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: var(--vdbus-space-1);
+  }
+
+  &__source-list {
+    display: flex;
+    gap: var(--vdbus-space-1);
+    flex-wrap: wrap;
+  }
+
+  &__time {
+    font-size: var(--vdbus-font-size-xs);
+    opacity: 0.7;
+    margin-top: var(--vdbus-space-1);
+    text-align: right;
+  }
+}
+
+// --------------------------------------------------------------------------
+// Form (trong Drawer / Modal)
+// --------------------------------------------------------------------------
+.vdbus-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-4);
+}
+
+.vdbus-form-section {
+  padding: var(--vdbus-space-3);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  border-radius: var(--vdbus-radius-md);
+
+  &__title {
+    font-weight: var(--vdbus-font-weight-semibold);
+    font-size: var(--vdbus-font-size-sm);
+    display: block;
+    margin-bottom: var(--vdbus-space-2);
+  }
+}
+
+// --------------------------------------------------------------------------
+// Responsive
+// --------------------------------------------------------------------------
+@include down($breakpoint-lg) {
+  .vdbus-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@include down($breakpoint-md) {
+  .vdbus-grid-2,
+  .vdbus-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vdbus-toolbar__search,
+  .vdbus-toolbar__filter {
+    width: 100%;
+  }
+
+  .vdbus-kpi__value {
+    font-size: 24px;
+  }
+}

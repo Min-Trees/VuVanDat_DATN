@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   PageHeader,
   Button,
@@ -12,10 +12,19 @@ import {
   IconSearch,
   IconRefresh,
   IconFileText,
+  IconDownload,
   useToast,
 } from '@vdbus/design-system';
 import { useI18n } from '../i18n/i18nContext';
-import { apiClient } from '../services/apiClient';
+import {
+  invoicesService,
+  eInvoiceService,
+  paymentsService,
+  type EInvoiceResult,
+  type VietQrResponse,
+} from '../services/apiService';
+import { useDataTable } from '../hooks/useDataTable';
+import '../styles/Page.scss';
 
 export interface InvoiceItem {
   id: string;
@@ -43,93 +52,100 @@ export interface InvoiceItem {
   notes?: string;
 }
 
-const fallbackInvoices: InvoiceItem[] = [
-  {
-    id: 'inv-11111111-1111-1111-1111-111111111111',
-    invoiceCode: 'HD-202610-0019',
-    orderId: 'o3333333-3333-3333-3333-333333333333',
-    order: {
-      orderCode: 'DH-20261023-1102',
-      pickupAddress: 'KCN Điện Nam - Điện Ngọc, Quảng Nam',
-      deliveryAddress: 'Cảng Tiên Sa, Đà Nẵng',
-    },
-    customerId: 'c3333333-3333-3333-3333-333333333333',
-    customer: {
-      name: 'Công ty TNHH May Mặc Dệt Kim Viễn Đông',
-      taxCode: '0401889922',
-      paymentTermDays: 15,
-    },
-    subTotalVnd: 5200000,
-    vatAmountVnd: 416000,
-    totalAmountVnd: 5616000,
-    status: 'Pending',
-    issuedDateUtc: '2026-10-23T15:00:00Z',
-    dueDateUtc: '2026-11-07T15:00:00Z',
-    notes: 'Tự động tạo từ biên bản hoàn tất giao hàng ePOD',
-  },
-  {
-    id: 'inv-22222222-2222-2222-2222-222222222222',
-    invoiceCode: 'HD-202610-0012',
-    customerId: 'c1111111-1111-1111-1111-111111111111',
-    customer: {
-      name: 'Công ty Cổ phần Sữa Việt Nam (Vinamilk Chi nhánh ĐN)',
-      taxCode: '0300588569',
-      paymentTermDays: 30,
-    },
-    subTotalVnd: 18500000,
-    vatAmountVnd: 1480000,
-    totalAmountVnd: 19980000,
-    status: 'Paid',
-    issuedDateUtc: '2026-10-15T09:00:00Z',
-    dueDateUtc: '2026-11-14T09:00:00Z',
-    paymentDateUtc: '2026-10-20T14:30:00Z',
-    paymentReference: 'UNC-MBBANK-8829104',
-    notes: 'Đã nhận chuyển khoản MBBank đối soát chuyến tuần 2 tháng 10',
-  },
-  {
-    id: 'inv-33333333-3333-3333-3333-333333333333',
-    invoiceCode: 'HD-202610-0008',
-    customerId: 'c2222222-2222-2222-2222-222222222222',
-    customer: {
-      name: 'Tập đoàn Thép Hòa Phát (Dung Quất)',
-      taxCode: '0102774390',
-      paymentTermDays: 45,
-    },
-    subTotalVnd: 45000000,
-    vatAmountVnd: 3600000,
-    totalAmountVnd: 48600000,
-    status: 'Paid',
-    issuedDateUtc: '2026-10-10T08:00:00Z',
-    dueDateUtc: '2026-11-24T08:00:00Z',
-    paymentDateUtc: '2026-10-18T10:15:00Z',
-    paymentReference: 'UNC-VIETCOM-901823',
-    notes: 'Đối soát cước vận tải thép cuộn cung đoạn Dung Quất - Đà Nẵng',
-  },
-];
+/**
+ * Chuan hoa hoa don tu backend. ASP.NET Core tra ve PascalCase o
+ * cac action cu the, frontend chuan hoa ve camelCase.
+ */
+function normalizeInvoice(raw: any): InvoiceItem {
+  const customer = raw.customer ?? raw.Customer;
+  const order = raw.order ?? raw.Order;
+  return {
+    id: raw.id ?? raw.Id,
+    invoiceCode: raw.invoiceCode ?? raw.InvoiceCode ?? raw.invoiceNumber ?? raw.InvoiceNumber ?? '',
+    orderId: raw.orderId ?? raw.OrderId,
+    order: order
+      ? {
+          orderCode: order.orderCode ?? order.OrderCode ?? '',
+          pickupAddress: order.pickupAddress ?? order.PickupAddress ?? '',
+          deliveryAddress: order.deliveryAddress ?? order.DeliveryAddress ?? '',
+        }
+      : undefined,
+    customerId: raw.customerId ?? raw.CustomerId ?? '',
+    customer: customer
+      ? {
+          name: customer.name ?? customer.Name ?? '',
+          taxCode: customer.taxCode ?? customer.TaxCode ?? '',
+          paymentTermDays: customer.paymentTermDays ?? customer.PaymentTermDays ?? 0,
+        }
+      : undefined,
+    subTotalVnd: raw.subTotalVnd ?? raw.SubTotalVnd ?? raw.subtotalVnd ?? raw.SubtotalVnd ?? 0,
+    vatAmountVnd: raw.vatAmountVnd ?? raw.VatAmountVnd ?? raw.taxVnd ?? raw.TaxVnd ?? 0,
+    totalAmountVnd: raw.totalAmountVnd ?? raw.TotalAmountVnd ?? raw.totalVnd ?? raw.TotalVnd ?? 0,
+    status: raw.status ?? raw.Status ?? '',
+    issuedDateUtc: raw.issuedDateUtc ?? raw.IssuedDateUtc ?? raw.issuedAtUtc ?? raw.IssuedAtUtc ?? '',
+    dueDateUtc: raw.dueDateUtc ?? raw.DueDateUtc ?? raw.dueAtUtc ?? raw.DueAtUtc ?? '',
+    paymentDateUtc: raw.paymentDateUtc ?? raw.PaymentDateUtc ?? raw.paidAtUtc ?? raw.PaidAtUtc,
+    paymentReference: raw.paymentReference ?? raw.PaymentReference,
+    notes: raw.notes ?? raw.Notes,
+  };
+}
 
 export const InvoicesPage: React.FC = () => {
-  const { formatCurrencyVnd } = useI18n();
+  const { t, formatCurrencyVnd, formatDate, translateStatus } = useI18n();
   const { addToast } = useToast();
-  const [invoices, setInvoices] = useState<InvoiceItem[]>(fallbackInvoices);
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+
+  const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // Modal reconcile state
+  // -------------------------------------------------------------------------
+  // Modal doi soat
+  // -------------------------------------------------------------------------
   const [reconcilingInvoice, setReconcilingInvoice] = useState<InvoiceItem | null>(null);
   const [paymentReference, setPaymentReference] = useState('');
+  const [paidAmount, setPaidAmount] = useState('');
   const [reconcileNotes, setReconcileNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // -------------------------------------------------------------------------
+  // Modal hoa don dien tu
+  // -------------------------------------------------------------------------
+  const [eInvoiceTarget, setEInvoiceTarget] = useState<InvoiceItem | null>(null);
+  const [eInvoiceResult, setEInvoiceResult] = useState<EInvoiceResult | null>(null);
+  const [isIssuing, setIsIssuing] = useState(false);
+
+  // -------------------------------------------------------------------------
+  // Modal VietQR
+  // -------------------------------------------------------------------------
+  const [qrTarget, setQrTarget] = useState<InvoiceItem | null>(null);
+  const [qrResult, setQrResult] = useState<VietQrResponse | null>(null);
+  const [isGeneratingQr, setIsGeneratingQr] = useState(false);
+
+  // -------------------------------------------------------------------------
+  // Bang du lieu: phan trang + sap xep that
+  // -------------------------------------------------------------------------
+  const table = useDataTable<InvoiceItem>({ initialData: invoices, initialPageSize: 10 });
+
+  useEffect(() => {
+    table.setFilter(
+      statusFilter === 'ALL'
+        ? null
+        : (inv) => inv.status.toLowerCase() === statusFilter.toLowerCase()
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter]);
+
   const fetchInvoices = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const res = await apiClient.get<InvoiceItem[]>('/invoices');
-      if (Array.isArray(res.data) && res.data.length > 0) {
-        setInvoices(res.data);
-      }
-    } catch {
-      // Fallback
+      const raw = await invoicesService.getInvoices();
+      setInvoices(raw.map(normalizeInvoice));
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Không thể tải danh sách hóa đơn từ máy chủ.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -137,40 +153,40 @@ export const InvoicesPage: React.FC = () => {
 
   useEffect(() => {
     fetchInvoices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filteredInvoices = useMemo(() => {
-    return invoices.filter((inv) => {
-      const matchSearch =
-        !searchTerm.trim() ||
-        inv.invoiceCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (inv.customer?.name && inv.customer.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (inv.order?.orderCode && inv.order.orderCode.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (inv.paymentReference && inv.paymentReference.toLowerCase().includes(searchTerm.toLowerCase()));
-      const matchStatus = statusFilter === 'ALL' || inv.status === statusFilter;
-      return matchSearch && matchStatus;
-    });
-  }, [invoices, searchTerm, statusFilter]);
+  // Dong bo du lieu vao hook phan trang khi tai lai tu server
+  useEffect(() => {
+    table.setFilter(
+      statusFilter === 'ALL'
+        ? null
+        : (inv) => inv.status.toLowerCase() === statusFilter.toLowerCase()
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoices]);
 
   const handleOpenReconcile = (invoice: InvoiceItem) => {
     setReconcilingInvoice(invoice);
     setPaymentReference(`UNC-${Date.now().toString().slice(-6)}`);
-    setReconcileNotes('Đã kiểm tra đối soát chữ ký nhận hàng ePOD khớp lệnh cước');
+    setPaidAmount(String(invoice.totalAmountVnd));
+    setReconcileNotes('');
   };
 
   const handleConfirmReconcile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reconcilingInvoice) return;
     if (!paymentReference.trim()) {
-      addToast('Vui lòng nhập mã tham chiếu giao dịch hoặc số UNC.', 'error');
+      addToast(t('invoices.bankTransactionId'), 'error');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      await apiClient.post(`/invoices/${reconcilingInvoice.id}/reconcile`, {
-        paymentReference,
-        notes: reconcileNotes,
+      await invoicesService.reconcileAndMarkPaid(reconcilingInvoice.id, {
+        bankTransactionId: paymentReference.trim(),
+        paidAmountVnd: Number(paidAmount) || reconcilingInvoice.totalAmountVnd,
+        paidAtUtc: new Date().toISOString(),
       });
 
       setInvoices((prev) =>
@@ -181,251 +197,413 @@ export const InvoicesPage: React.FC = () => {
                 status: 'Paid',
                 paymentDateUtc: new Date().toISOString(),
                 paymentReference,
-                notes: `${i.notes || ''}; ${reconcileNotes}`,
+                notes: reconcileNotes ? `${i.notes || ''}; ${reconcileNotes}` : i.notes,
               }
             : i
         )
       );
 
-      addToast(`Đối soát và quyết toán hóa đơn ${reconcilingInvoice.invoiceCode} thành công!`, 'success');
+      addToast(`${t('invoices.reconcileSuccess')}: ${reconcilingInvoice.invoiceCode}`, 'success');
       setReconcilingInvoice(null);
-    } catch {
-      // Local fallback
-      setInvoices((prev) =>
-        prev.map((i) =>
-          i.id === reconcilingInvoice.id
-            ? {
-                ...i,
-                status: 'Paid',
-                paymentDateUtc: new Date().toISOString(),
-                paymentReference,
-                notes: `${i.notes || ''}; ${reconcileNotes}`,
-              }
-            : i
-        )
-      );
-      addToast(`Đã quyết toán hóa đơn ${reconcilingInvoice.invoiceCode} (chế độ cục bộ)`, 'info');
-      setReconcilingInvoice(null);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : t('app.error'), 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const formatDate = (iso?: string) => {
-    if (!iso) return '-';
+  // -------------------------------------------------------------------------
+  // Phat hanh hoa don dien tu
+  // -------------------------------------------------------------------------
+  const handleOpenEInvoice = (invoice: InvoiceItem) => {
+    setEInvoiceTarget(invoice);
+    setEInvoiceResult(null);
+  };
+
+  const handleIssueEInvoice = async () => {
+    if (!eInvoiceTarget) return;
+    setIsIssuing(true);
     try {
-      return new Date(iso).toLocaleDateString('vi-VN');
-    } catch {
-      return iso;
+      const res = await eInvoiceService.issue(eInvoiceTarget.id);
+      setEInvoiceResult(res);
+      addToast(`${t('invoices.einvoiceIssued')}: ${res.eInvoiceNumber}`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : t('app.error'), 'error');
+    } finally {
+      setIsIssuing(false);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Tao ma QR VietQR
+  // -------------------------------------------------------------------------
+  const handleOpenQr = (invoice: InvoiceItem) => {
+    setQrTarget(invoice);
+    setQrResult(null);
+  };
+
+  const handleGenerateQr = async () => {
+    if (!qrTarget) return;
+    setIsGeneratingQr(true);
+    try {
+      const res = await paymentsService.generateVietQr(qrTarget.id);
+      setQrResult(res);
+      addToast(t('invoices.vietqrCreated'), 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : t('app.error'), 'error');
+    } finally {
+      setIsGeneratingQr(false);
     }
   };
 
   const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'Paid':
-        return <Badge variant="success">Đã thanh toán</Badge>;
-      case 'Pending':
-        return <Badge variant="warning">Chờ thanh toán</Badge>;
-      case 'Overdue':
-        return <Badge variant="error">Quá hạn</Badge>;
-      default:
-        return <Badge variant="neutral">{status}</Badge>;
-    }
+    const normalized = status.toLowerCase();
+    if (normalized === 'paid') return <Badge variant="success">{translateStatus('paid')}</Badge>;
+    if (normalized === 'overdue')
+      return <Badge variant="error">{translateStatus('overdue')}</Badge>;
+    if (normalized === 'partiallypaid')
+      return <Badge variant="warning">{translateStatus('partiallyPaid')}</Badge>;
+    return <Badge variant="warning">{translateStatus('unpaid')}</Badge>;
   };
 
   const columns: Column<InvoiceItem>[] = [
     {
       key: 'invoiceCode',
-      header: 'Số hóa đơn / Đơn hàng',
+      header: t('invoices.invoiceCode'),
+      sortable: true,
       render: (val: string, row: InvoiceItem) => (
         <div>
-          <span style={{ fontWeight: 600, fontFamily: 'var(--vdbus-font-mono)', color: 'var(--vdbus-color-primary-600)' }}>
-            {val}
-          </span>
-          {row.order && (
-            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)', marginTop: '2px' }}>
-              Đơn: {row.order.orderCode}
-            </div>
-          )}
+          <span className="vdbus-cell__mono">{val}</span>
+          {row.order && <div className="vdbus-cell__sub">{t('trips.order')}: {row.order.orderCode}</div>}
         </div>
       ),
     },
     {
       key: 'customer',
-      header: 'Khách hàng / Doanh nghiệp',
-      render: (_: any, row: InvoiceItem) => (
+      header: t('orders.customer'),
+      sortable: true,
+      render: (_: string, row: InvoiceItem) => (
         <div>
-          <span style={{ fontWeight: 500, color: 'var(--vdbus-text-primary)' }}>
-            {row.customer?.name || 'Đối tác'}
-          </span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
-            MST: {row.customer?.taxCode || '-'} | Hạn: {row.customer?.paymentTermDays || 30} ngày
-          </div>
+          <span className="vdbus-cell__primary">{row.customer?.name ?? '-'}</span>
+          {row.customer?.taxCode && <div className="vdbus-cell__sub">MST: {row.customer.taxCode}</div>}
         </div>
       ),
     },
     {
       key: 'totalAmountVnd',
-      header: 'Tổng tiền thanh toán',
+      header: t('invoices.total'),
       isNumeric: true,
-      render: (val: number, row: InvoiceItem) => (
-        <div>
-          <span style={{ fontFamily: 'var(--vdbus-font-mono)', fontWeight: 600 }}>
-            {formatCurrencyVnd(val)}
-          </span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
-            Gốc: {formatCurrencyVnd(row.subTotalVnd)} (VAT: {formatCurrencyVnd(row.vatAmountVnd)})
-          </div>
-        </div>
-      ),
+      sortable: true,
+      csvValue: (_v, row) => row.totalAmountVnd,
+      render: (val: number) => <span className="vdbus-cell__primary">{formatCurrencyVnd(val)}</span>,
     },
     {
       key: 'issuedDateUtc',
-      header: 'Ngày lập & Hạn trả',
-      render: (val: string, row: InvoiceItem) => (
-        <div>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)' }}>Lập: {formatDate(val)}</div>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
-            Hạn: {formatDate(row.dueDateUtc)}
-          </div>
-        </div>
-      ),
+      header: t('common.date'),
+      sortable: true,
+      render: (val: string) => formatDate(val),
+    },
+    {
+      key: 'dueDateUtc',
+      header: t('invoices.dueDate'),
+      sortable: true,
+      render: (val: string) => formatDate(val),
     },
     {
       key: 'status',
-      header: 'Trạng thái',
+      header: t('common.status'),
+      sortable: true,
       render: (val: string) => getStatusBadge(val),
     },
     {
       key: 'paymentReference',
-      header: 'Chứng từ thanh toán',
-      render: (val?: string, row?: InvoiceItem) => (
+      header: t('invoices.paymentMethod'),
+      render: (val?: string) =>
         val ? (
-          <div>
-            <span style={{ fontFamily: 'var(--vdbus-font-mono)', fontSize: 'var(--vdbus-font-size-xs)' }}>
-              {val}
-            </span>
-            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
-              {formatDate(row?.paymentDateUtc)}
-            </div>
-          </div>
+          <span className="vdbus-cell__mono">{val}</span>
         ) : (
-          <span style={{ color: 'var(--vdbus-text-muted)', fontStyle: 'italic', fontSize: 'var(--vdbus-font-size-xs)' }}>
-            Chưa đối soát
-          </span>
-        )
-      ),
+          <span className="vdbus-cell__empty">-</span>
+        ),
     },
     {
-      key: 'id',
-      header: 'Thao tác',
-      render: (_: string, row: InvoiceItem) => (
-        row.status === 'Pending' ? (
-          <Button variant="primary" size="sm" onClick={() => handleOpenReconcile(row)}>
-            <IconFileText size={14} /> Đối soát cước
+      key: 'actions',
+      header: t('common.actions'),
+      width: 210,
+      render: (_: unknown, row: InvoiceItem) => (
+        <div style={{ display: 'flex', gap: 'var(--vdbus-space-1)', flexWrap: 'wrap' }}>
+          <Button variant="outline" size="sm" onClick={() => handleOpenEInvoice(row)}>
+            <IconFileText size={13} /> ePOD
           </Button>
-        ) : (
-          <Badge variant="success">Hoàn tất</Badge>
-        )
+          <Button variant="outline" size="sm" onClick={() => handleOpenQr(row)}>
+            <IconDownload size={13} /> QR
+          </Button>
+          {row.status?.toLowerCase() !== 'paid' && (
+            <Button variant="primary" size="sm" onClick={() => handleOpenReconcile(row)}>
+              {t('invoices.reconcile')}
+            </Button>
+          )}
+        </div>
       ),
     },
   ];
 
   return (
-    <div>
+    <div className="vdbus-page">
       <PageHeader
-        title="Quản lý Tài chính & Đối soát Cước"
-        subtitle="Quyết toán công nợ theo chuyến xe, kiểm tra chữ ký nhận ePOD và ghi nhận chứng từ thanh toán"
-        breadcrumbs={[{ label: 'Tài chính' }, { label: 'Hóa đơn & Cước' }]}
+        title={t('invoices.title')}
+        subtitle={t('invoices.subtitle')}
+        breadcrumbs={[
+          { label: t('nav.group.finance') },
+          { label: t('nav.invoices') },
+        ]}
         actions={
           <Button variant="outline" size="sm" onClick={fetchInvoices} disabled={isLoading}>
-            <IconRefresh size={14} /> Làm mới
+            <IconRefresh size={14} /> {t('common.refresh')}
           </Button>
         }
       />
 
-      <div style={{ marginBottom: '16px', display: 'flex', gap: '12px', alignItems: 'center' }}>
-        <div style={{ width: '320px' }}>
+      <div className="vdbus-toolbar">
+        <div className="vdbus-toolbar__search">
           <Input
-            placeholder="Tìm theo số HĐ, khách hàng, mã đơn, UNC..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder={t('common.search')}
+            value={table.searchTerm}
+            onChange={(e) => table.setSearchTerm(e.target.value)}
             prefixElement={<IconSearch size={14} />}
-            size="sm"
+            aria-label={t('common.search')}
           />
         </div>
-        <div style={{ width: '180px' }}>
+        <div className="vdbus-toolbar__filter">
           <Select
-            size="sm"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             options={[
-              { value: 'ALL', label: 'Tất cả trạng thái' },
-              { value: 'Pending', label: 'Chờ thanh toán' },
-              { value: 'Paid', label: 'Đã thanh toán' },
-              { value: 'Overdue', label: 'Quá hạn' },
+              { value: 'ALL', label: t('common.all') },
+              { value: 'Paid', label: translateStatus('paid') },
+              { value: 'Pending', label: translateStatus('unpaid') },
+              { value: 'Overdue', label: translateStatus('overdue') },
             ]}
+            aria-label={t('common.filter')}
           />
         </div>
       </div>
 
-      <DataTable
-        data={filteredInvoices}
-        columns={columns}
-        rowKey={(i) => i.id}
-        isLoading={isLoading}
-        pagination={{
-          pageIndex: 1,
-          pageSize: 10,
-          totalItems: filteredInvoices.length,
-          onPageChange: () => {},
-        }}
-      />
+      <div className="vdbus-panel">
+        <DataTable
+          data={table.items}
+          columns={columns}
+          rowKey={(r) => r.id}
+          isLoading={isLoading}
+          isError={Boolean(loadError)}
+          errorMessage={loadError ?? undefined}
+          onRetry={fetchInvoices}
+          sortColumn={table.sortColumn}
+          sortDirection={table.sortDirection}
+          onSort={table.toggleSort}
+          csvFileName={`vdbus-hoa-don-${new Date().toISOString().slice(0, 10)}.csv`}
+          pagination={{
+            pageIndex: table.pageIndex,
+            pageSize: table.pageSize,
+            totalItems: table.totalItems,
+            onPageChange: table.setPageIndex,
+            onPageSizeChange: table.setPageSize,
+          }}
+        />
+      </div>
 
-      {/* Modal Đối Soát Cước & Thanh Toán */}
+      {/* ------------------------------------------------------------------ */}
+      {/* Modal doi soat & quyet toan hoa don                                 */}
+      {/* ------------------------------------------------------------------ */}
       <Modal
-        isOpen={!!reconcilingInvoice}
+        isOpen={Boolean(reconcilingInvoice)}
         onClose={() => setReconcilingInvoice(null)}
-        title={reconcilingInvoice ? `Đối soát cước: ${reconcilingInvoice.invoiceCode}` : 'Đối soát cước'}
-        size="base"
+        title={t('invoices.reconcile')}
         footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', width: '100%' }}>
-            <Button variant="outline" onClick={() => setReconcilingInvoice(null)} disabled={isSubmitting}>
-              Hủy
+          <>
+            <Button variant="ghost" onClick={() => setReconcilingInvoice(null)}>
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" onClick={handleConfirmReconcile} disabled={isSubmitting}>
-              Xác nhận quyết toán cước
+              {isSubmitting ? t('app.loading') : t('common.confirm')}
             </Button>
-          </div>
+          </>
         }
       >
         {reconcilingInvoice && (
-          <form onSubmit={handleConfirmReconcile} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ padding: '12px', background: 'var(--vdbus-surface-secondary)', borderRadius: '6px' }}>
-              <div style={{ fontWeight: 600, color: 'var(--vdbus-text-primary)' }}>
-                {reconcilingInvoice.customer?.name}
-              </div>
-              <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)', marginTop: '4px' }}>
-                Đơn hàng: {reconcilingInvoice.order?.orderCode} | Số tiền cần thu: <strong style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{formatCurrencyVnd(reconcilingInvoice.totalAmountVnd)}</strong>
+          <form className="vdbus-form" onSubmit={handleConfirmReconcile}>
+            <div className="vdbus-form-section">
+              <span className="vdbus-form-section__title">{reconcilingInvoice.invoiceCode}</span>
+              <div className="vdbus-cell__sub">
+                {reconcilingInvoice.customer?.name} &middot;{' '}
+                {formatCurrencyVnd(reconcilingInvoice.totalAmountVnd)}
               </div>
             </div>
 
-            <FormField label="Mã tham chiếu ngân hàng / Số UNC" required helperText="Nhập mã chứng từ chuyển khoản ngân hàng hoặc phiếu thu cước">
+            <FormField label={t('invoices.bankTransactionId')} required>
               <Input
                 value={paymentReference}
                 onChange={(e) => setPaymentReference(e.target.value)}
-                placeholder="VD: UNC-VCB-883921 hoặc PT-2026-0012"
+                placeholder="UNC-..."
+                required
               />
             </FormField>
 
-            <FormField label="Ghi chú đối soát" helperText="Ghi nhận biên bản bàn giao ePOD hoặc thỏa thuận thanh toán bù trừ">
+            <FormField label={t('invoices.paidAmount')}>
+              <Input
+                type="number"
+                value={paidAmount}
+                onChange={(e) => setPaidAmount(e.target.value)}
+              />
+            </FormField>
+
+            <FormField label={t('common.notes')}>
               <Input
                 value={reconcileNotes}
                 onChange={(e) => setReconcileNotes(e.target.value)}
-                placeholder="VD: Đã đối chiếu biên bản giao nhận hoàn tất"
+                placeholder={t('common.optional')}
               />
             </FormField>
           </form>
+        )}
+      </Modal>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Modal hoa don dien tu                                                */}
+      {/* ------------------------------------------------------------------ */}
+      <Modal
+        isOpen={Boolean(eInvoiceTarget)}
+        onClose={() => {
+          setEInvoiceTarget(null);
+          setEInvoiceResult(null);
+        }}
+        title={t('invoices.issueEInvoice')}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setEInvoiceTarget(null);
+                setEInvoiceResult(null);
+              }}
+            >
+              {t('common.close')}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleIssueEInvoice}
+              disabled={isIssuing || Boolean(eInvoiceResult)}
+            >
+              {isIssuing ? t('app.loading') : t('invoices.issueEInvoice')}
+            </Button>
+          </>
+        }
+      >
+        {eInvoiceTarget && (
+          <div className="vdbus-form">
+            <div className="vdbus-form-section">
+              <span className="vdbus-form-section__title">{eInvoiceTarget.invoiceCode}</span>
+              <div className="vdbus-cell__sub">
+                {eInvoiceTarget.customer?.name} &middot; MST: {eInvoiceTarget.customer?.taxCode ?? '-'}
+              </div>
+              <div className="vdbus-cell__sub">
+                {t('invoices.total')}: {formatCurrencyVnd(eInvoiceTarget.totalAmountVnd)}
+              </div>
+            </div>
+
+            {eInvoiceResult ? (
+              <div className="vdbus-form-section">
+                <span className="vdbus-form-section__title">{t('invoices.einvoiceNumber')}</span>
+                <div className="vdbus-cell__mono">{eInvoiceResult.eInvoiceNumber}</div>
+                <div className="vdbus-cell__sub">
+                  {t('invoices.lookupCode')}: {eInvoiceResult.lookupCode}
+                </div>
+                <div className="vdbus-cell__sub">
+                  {t('invoices.digitalSignature')}: {eInvoiceResult.digitalSignatureHash}
+                </div>
+                <div className="vdbus-cell__sub">
+                  {t('common.date')}: {formatDate(eInvoiceResult.issuedAtUtc)}
+                </div>
+                {eInvoiceResult.isSimulated && (
+                  <div style={{ marginTop: 'var(--vdbus-space-2)' }}>
+                    <Badge variant="mock">{t('common.simulatedData')}</Badge>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="vdbus-cell__muted">{t('invoices.issueEInvoice')}</p>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Modal VietQR                                                        */}
+      {/* ------------------------------------------------------------------ */}
+      <Modal
+        isOpen={Boolean(qrTarget)}
+        onClose={() => {
+          setQrTarget(null);
+          setQrResult(null);
+        }}
+        title={t('invoices.vietqr')}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setQrTarget(null);
+                setQrResult(null);
+              }}
+            >
+              {t('common.close')}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleGenerateQr}
+              disabled={isGeneratingQr || Boolean(qrResult)}
+            >
+              {isGeneratingQr ? t('app.loading') : t('invoices.vietqr')}
+            </Button>
+          </>
+        }
+      >
+        {qrTarget && (
+          <div className="vdbus-form">
+            <div className="vdbus-form-section">
+              <span className="vdbus-form-section__title">{qrTarget.invoiceCode}</span>
+              <div className="vdbus-cell__sub">
+                {t('invoices.total')}: {formatCurrencyVnd(qrTarget.totalAmountVnd)}
+              </div>
+            </div>
+
+            {qrResult ? (
+              <div className="vdbus-form-section">
+                <span className="vdbus-form-section__title">{t('invoices.qrPreview')}</span>
+                {qrResult.qrImageUrl && (
+                  <img
+                    src={qrResult.qrImageUrl}
+                    alt={t('invoices.qrPreview')}
+                    style={{
+                      width: 180,
+                      height: 180,
+                      borderRadius: 'var(--vdbus-radius-md)',
+                      border: 'var(--vdbus-border-width) solid var(--vdbus-color-border-subtle)',
+                      backgroundColor: 'var(--vdbus-color-bg-surface)',
+                    }}
+                  />
+                )}
+                <div className="vdbus-cell__sub">
+                  {t('invoices.bankAccount')}: {qrResult.bankCode} - {qrResult.accountNumber}
+                </div>
+                <div className="vdbus-cell__sub">{qrResult.accountName}</div>
+                <div className="vdbus-cell__sub">
+                  {t('invoices.vietqrExpires')}: {formatDate(qrResult.expiresAtUtc)}
+                </div>
+              </div>
+            ) : (
+              <p className="vdbus-cell__muted">{t('invoices.vietqr')}</p>
+            )}
+          </div>
         )}
       </Modal>
     </div>

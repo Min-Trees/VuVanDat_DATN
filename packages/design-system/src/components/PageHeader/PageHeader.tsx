@@ -1,5 +1,5 @@
 import React from 'react';
-import './PageHeader.css';
+import './PageHeader.scss';
 
 export interface BreadcrumbItem {
   label: string;

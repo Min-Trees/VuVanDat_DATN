@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { IconMapPin, IconChevronUp, IconChevronDown } from '../../icons';
 import { MockDataBadge } from '../MockDataBadge/MockDataBadge';
 import { Button } from '../Button/Button';
-import './MapPanel.css';
+import './MapPanel.scss';
 
 export interface MapPanelProps {
   title?: string;

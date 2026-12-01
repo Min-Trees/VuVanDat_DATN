@@ -353,7 +353,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
               backgroundColor: VDBusColors.errorText,
-              foregroundColor: Colors.white,
+              foregroundColor: VDBusColors.onPrimary,
             ),
             child: const Text('ĐĂNG XUẤT'),
           ),
@@ -491,7 +491,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                 border: Border.all(color: VDBusColors.borderSubtle),
                 borderRadius: BorderRadius.circular(VDBusRadius.md),
                 boxShadow: const [
-                  BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2)),
+                  BoxShadow(color: VDBusColors.shadowSm, blurRadius: 4, offset: Offset(0, 2)),
                 ],
               ),
               child: Column(
@@ -629,14 +629,14 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: _openTruckNavigation,
-                    icon: const Icon(Icons.navigation, size: 16, color: Colors.white),
+                    icon: const Icon(Icons.navigation, size: 16, color: VDBusColors.onPrimary),
                     label: const Text(
                       'DẪN ĐƯỜNG XE TẢI',
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: VDBusColors.primary,
-                      foregroundColor: Colors.white,
+                      foregroundColor: VDBusColors.onPrimary,
                       minimumSize: const Size(0, 44),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                     ),
@@ -766,14 +766,14 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           // Fullscreen Navigation CTA
           ElevatedButton.icon(
             onPressed: _openTruckNavigation,
-            icon: const Icon(Icons.navigation_outlined, size: 20, color: Colors.white),
+            icon: const Icon(Icons.navigation_outlined, size: 20, color: VDBusColors.onPrimary),
             label: const Text(
               'MỞ DẪN ĐƯỜNG HEADING-UP TOÀN MÀN HÌNH',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: VDBusColors.amberAction,
-              foregroundColor: Colors.white,
+              foregroundColor: VDBusColors.onPrimary,
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
             ),

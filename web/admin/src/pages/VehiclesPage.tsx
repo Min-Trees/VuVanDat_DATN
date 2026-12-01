@@ -260,7 +260,7 @@ export const VehiclesPage: React.FC = () => {
             <span style={{ fontWeight: 600, fontFamily: 'var(--vdbus-font-mono)' }}>{val}</span>
             {row.isSimulated && <MockDataBadge />}
           </div>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-secondary)' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
             {row.makeModel}
           </div>
         </div>
@@ -288,7 +288,7 @@ export const VehiclesPage: React.FC = () => {
       render: (val: number, row: VehicleItem) => (
         <div>
           <span style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{val} m³</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
             {(row.lengthMm / 1000).toFixed(1)} x {(row.widthMm / 1000).toFixed(1)} x {(row.heightMm / 1000).toFixed(1)} m
           </div>
         </div>
@@ -301,7 +301,7 @@ export const VehiclesPage: React.FC = () => {
       render: (val: number, row: VehicleItem) => (
         <div>
           <span style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{val} L/100km</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-text-muted)' }}>
+          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
             {row.axleCount} trục
           </div>
         </div>
