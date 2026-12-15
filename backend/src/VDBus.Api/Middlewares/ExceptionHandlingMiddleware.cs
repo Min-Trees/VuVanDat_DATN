@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Security.Authentication;
 using System.Text.Json;
@@ -44,7 +45,12 @@ public class ExceptionHandlingMiddleware
                 message = "Bạn không có quyền thực hiện thao tác này.";
                 break;
             case InvalidOperationException:
+            case ArgumentException:
                 statusCode = HttpStatusCode.BadRequest;
+                message = exception.Message;
+                break;
+            case KeyNotFoundException:
+                statusCode = HttpStatusCode.NotFound;
                 message = exception.Message;
                 break;
         }

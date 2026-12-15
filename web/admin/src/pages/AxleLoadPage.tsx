@@ -1,203 +1,132 @@
-import React, { useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   PageHeader,
   Button,
   Badge,
-  MockDataBadge,
   Select,
   Input,
   Banner,
   AxleSchema,
   AxleInfo,
+  IconRefresh,
+  IconTruck,
 } from '@vdbus/design-system';
+import {
+  axleLoadService,
+  vehiclesService,
+  type AxleLoadResultDto,
+  type Vehicle,
+} from '../services/apiService';
+import '../styles/Page.scss';
 
 export interface PalletItem {
   id: string;
   name: string;
   weightKg: number;
-  positionMmFromFront: number; // distance from front of cargo bed
+  positionMmFromFront: number; // khoang cach tu dau thung xe (mm)
   lengthMm: number;
 }
 
-interface TruckPreset {
-  id: string;
-  name: string;
-  makeModel: string;
-  licensePlate: string;
-  axleCount: number;
-  wheelbaseMm: number;
-  distanceFrontAxleToBodyMm: number;
-  bodyLengthMm: number;
-  emptyFrontKg: number;
-  emptyRearKg: number;
-  frontLimitKg: number;
-  rearLimitKg: number;
-  maxPayloadKg: number;
-}
-
-const truckPresets: TruckPreset[] = [
-  {
-    id: 'trk-1',
-    name: 'Xe tải 2 trục 8.5 tấn (Hino 500 FG)',
-    makeModel: 'Hino 500 FG8JJ7A',
-    licensePlate: '43C-189.24',
-    axleCount: 2,
-    wheelbaseMm: 5500,
-    distanceFrontAxleToBodyMm: 1200,
-    bodyLengthMm: 7400,
-    emptyFrontKg: 3200,
-    emptyRearKg: 2800,
-    frontLimitKg: 6000,
-    rearLimitKg: 10000,
-    maxPayloadKg: 8500,
-  },
-  {
-    id: 'trk-2',
-    name: 'Xe tải 3 trục 15 tấn (Isuzu GIGA 6x2)',
-    makeModel: 'Isuzu GIGA 6x2 3 chân',
-    licensePlate: '43H-012.88',
-    axleCount: 3,
-    wheelbaseMm: 6200,
-    distanceFrontAxleToBodyMm: 1300,
-    bodyLengthMm: 9600,
-    emptyFrontKg: 4500,
-    emptyRearKg: 5500,
-    frontLimitKg: 6500,
-    rearLimitKg: 18000,
-    maxPayloadKg: 15000,
-  },
-];
-
 const initialPallets: PalletItem[] = [
-  { id: 'p-1', name: 'Pallet Sữa Hộp #01', weightKg: 1800, positionMmFromFront: 400, lengthMm: 1200 },
-  { id: 'p-2', name: 'Pallet Nước Ngọt #02', weightKg: 2100, positionMmFromFront: 1800, lengthMm: 1200 },
-  { id: 'p-3', name: 'Pallet Dầu Ăn #03', weightKg: 2200, positionMmFromFront: 3200, lengthMm: 1200 },
-  { id: 'p-4', name: 'Pallet Bột Mì #04', weightKg: 1900, positionMmFromFront: 4600, lengthMm: 1200 },
+  { id: 'p-1', name: 'Pallet #01', weightKg: 1800, positionMmFromFront: 400, lengthMm: 1200 },
+  { id: 'p-2', name: 'Pallet #02', weightKg: 2100, positionMmFromFront: 1800, lengthMm: 1200 },
+  { id: 'p-3', name: 'Pallet #03', weightKg: 2200, positionMmFromFront: 3200, lengthMm: 1200 },
+  { id: 'p-4', name: 'Pallet #04', weightKg: 1900, positionMmFromFront: 4600, lengthMm: 1200 },
 ];
+
+/** Chuoi nhan bao loi tu backend (AxleLoadController). */
+const extractErrorMessage = (error: unknown): string => {
+  if (error && typeof error === 'object' && 'response' in error) {
+    const response = (error as { response?: { data?: { message?: string } } }).response;
+    if (response?.data?.message) return response.data.message;
+  }
+  if (error instanceof Error) return error.message;
+  return 'Không tính toán được phân bổ tải trọng.';
+};
+
+/** Trang thai an toan -> bien the Banner. */
+const statusVariant = (
+  status: string
+): 'success' | 'warning' | 'error' => {
+  if (
+    status === 'GrossOverloaded' ||
+    status === 'FrontOverloaded' ||
+    status === 'RearOverloaded'
+  ) {
+    return 'error';
+  }
+  return 'success';
+};
 
 export const AxleLoadPage: React.FC = () => {
-  const [selectedTruckId, setSelectedTruckId] = useState<string>(truckPresets[0].id);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [pallets, setPallets] = useState<PalletItem[]>(initialPallets);
+  const [result, setResult] = useState<AxleLoadResultDto | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const selectedTruck = useMemo(() => {
-    return truckPresets.find((t) => t.id === selectedTruckId) || truckPresets[0];
-  }, [selectedTruckId]);
+  const selectedVehicle = useMemo(
+    () => vehicles.find((v) => v.id === selectedVehicleId) ?? null,
+    [vehicles, selectedVehicleId]
+  );
 
-  // Static moment mechanics calculation
-  const calculation = useMemo(() => {
-    const totalCargoWeightKg = pallets.reduce((sum, p) => sum + p.weightKg, 0);
-
-    let cogMmFromFront = selectedTruck.bodyLengthMm / 2;
-    if (totalCargoWeightKg > 0) {
-      const weightedSum = pallets.reduce(
-        (sum, p) => sum + p.weightKg * (p.positionMmFromFront + p.lengthMm / 2),
-        0
-      );
-      cogMmFromFront = Math.round(weightedSum / totalCargoWeightKg);
-    }
-
-    // Moment equation around front axle:
-    // F_cargo_rear * Wheelbase = CargoWeight * (D_front + CoG)
-    const armFromFrontAxleMm = selectedTruck.distanceFrontAxleToBodyMm + cogMmFromFront;
-    const cargoRearLoadKg = (totalCargoWeightKg * armFromFrontAxleMm) / selectedTruck.wheelbaseMm;
-    const cargoFrontLoadKg = totalCargoWeightKg - cargoRearLoadKg;
-
-    const totalFrontKg = Math.round(selectedTruck.emptyFrontKg + cargoFrontLoadKg);
-    const totalRearKg = Math.round(selectedTruck.emptyRearKg + cargoRearLoadKg);
-    const grossWeightKg = totalFrontKg + totalRearKg;
-
-    const frontUtilPct = Math.round((totalFrontKg / selectedTruck.frontLimitKg) * 100);
-    const rearUtilPct = Math.round((totalRearKg / selectedTruck.rearLimitKg) * 100);
-    const isFrontOver = totalFrontKg > selectedTruck.frontLimitKg;
-    const isRearOver = totalRearKg > selectedTruck.rearLimitKg;
-
-    // Margin of error (+- 3%)
-    const marginKg = Math.round(grossWeightKg * 0.03);
-
-    let statusVariant: 'success' | 'warning' | 'error' = 'success';
-    let statusTitle = 'Phân bổ tải trọng đạt chuẩn an toàn';
-    let recommendation =
-      'Trọng tâm hàng hóa nằm trong dải cân bằng tối ưu giữa trục trước và trục sau. Không có nguy cơ quá tải trục khi qua trạm cân lưu động.';
-
-    if (isFrontOver && isRearOver) {
-      statusVariant = 'error';
-      statusTitle = 'Quá tải toàn bộ (Gross Overload)';
-      recommendation = `Tổng tải trọng vượt quá khả năng chịu tải của cả hai trục xe (+${grossWeightKg - (selectedTruck.frontLimitKg + selectedTruck.rearLimitKg)} kg). Bắt buộc phải hạ tải bớt hàng hóa.`;
-    } else if (isRearOver) {
-      statusVariant = 'error';
-      statusTitle = 'Cảnh báo quá tải trục sau (Rear Axle Overloaded)';
-      const excessKg = totalRearKg - selectedTruck.rearLimitKg;
-      recommendation = `Trục sau đang chịu tải ${totalRearKg} kg (vượt ${excessKg} kg so với giới hạn ${selectedTruck.rearLimitKg} kg). Khuyến nghị dời các pallet phía đuôi tiến về phía đầu xe khoảng 600 - 900 mm.`;
-    } else if (isFrontOver) {
-      statusVariant = 'error';
-      statusTitle = 'Cảnh báo quá tải trục dẫn hướng (Front Axle Overloaded)';
-      const excessKg = totalFrontKg - selectedTruck.frontLimitKg;
-      recommendation = `Trục trước đang chịu tải ${totalFrontKg} kg (vượt ${excessKg} kg so với giới hạn ${selectedTruck.frontLimitKg} kg). Cần phân bổ bớt pallet về phía sau để tránh nặng lái và hư hại cầu trước.`;
-    } else if (frontUtilPct > 92 || rearUtilPct > 92) {
-      statusVariant = 'warning';
-      statusTitle = 'Cảnh báo tiệm cận tải trọng tới hạn';
-      recommendation =
-        'Tải trọng trục đang ở mức trên 92% tải định mức. Cân nhắc dung sai sai số đo lường (+- 3%) có thể dẫn đến rủi ro bị xử phạt khi kiểm tra tải trọng.';
-    }
-
-    // Dynamic AxleInfo structure for AxleSchema
-    const axles: AxleInfo[] = [
-      {
-        axleIndex: 1,
-        axleType: 'front',
-        loadKg: totalFrontKg,
-        limitKg: selectedTruck.frontLimitKg,
-        tires: [
-          { position: 'FL', pressurePsi: 115, tempCelsius: 45, status: isFrontOver ? 'critical' : 'normal' },
-          { position: 'FR', pressurePsi: 116, tempCelsius: 45, status: isFrontOver ? 'critical' : 'normal' },
-        ],
-      },
-      {
-        axleIndex: 2,
-        axleType: 'rear',
-        loadKg: totalRearKg,
-        limitKg: selectedTruck.rearLimitKg,
-        tires: [
-          { position: 'RL1', pressurePsi: 118, tempCelsius: 50, status: isRearOver ? 'critical' : 'normal' },
-          { position: 'RL2', pressurePsi: 118, tempCelsius: 49, status: isRearOver ? 'critical' : 'normal' },
-          { position: 'RR2', pressurePsi: 119, tempCelsius: 51, status: isRearOver ? 'critical' : 'normal' },
-          { position: 'RR1', pressurePsi: 118, tempCelsius: 50, status: isRearOver ? 'critical' : 'normal' },
-        ],
-      },
-    ];
-
-    if (selectedTruck.axleCount === 3) {
-      axles.push({
-        axleIndex: 3,
-        axleType: 'rear',
-        loadKg: Math.round(totalRearKg / 2),
-        limitKg: Math.round(selectedTruck.rearLimitKg / 2),
-        tires: [
-          { position: 'R2L1', pressurePsi: 116, tempCelsius: 48, status: isRearOver ? 'critical' : 'normal' },
-          { position: 'R2L2', pressurePsi: 116, tempCelsius: 48, status: isRearOver ? 'critical' : 'normal' },
-          { position: 'R2R2', pressurePsi: 117, tempCelsius: 49, status: isRearOver ? 'critical' : 'normal' },
-          { position: 'R2R1', pressurePsi: 116, tempCelsius: 48, status: isRearOver ? 'critical' : 'normal' },
-        ],
-      });
-    }
-
-    return {
-      totalCargoWeightKg,
-      cogMmFromFront,
-      totalFrontKg,
-      totalRearKg,
-      grossWeightKg,
-      frontUtilPct,
-      rearUtilPct,
-      marginKg,
-      statusVariant,
-      statusTitle,
-      recommendation,
-      axles,
+  // Tai danh muc phuong tien tu API.
+  useEffect(() => {
+    const loadVehicles = async () => {
+      try {
+        const list = await vehiclesService.getVehicles();
+        setVehicles(list);
+        if (list.length > 0) {
+          setSelectedVehicleId((prev) => prev || list[0].id);
+        }
+      } catch (e) {
+        setError(extractErrorMessage(e));
+      }
     };
-  }, [pallets, selectedTruck]);
+    void loadVehicles();
+  }, []);
 
-  // Pallet position handlers
+  const bodyLengthMm =
+    selectedVehicle && selectedVehicle.lengthMm > 0 ? selectedVehicle.lengthMm : 7400;
+
+  /** Gui yeu cau tinh toan tai trong truc len backend. */
+  const handleCalculate = useCallback(async () => {
+    if (!selectedVehicleId) {
+      setError('Vui lòng chọn phương tiện trước khi tính toán.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await axleLoadService.calculate({
+        vehicleId: selectedVehicleId,
+        pallets: pallets.map((p, index) => ({
+          palletCode: p.name || `PALLET-${index + 1}`,
+          weightKg: p.weightKg,
+          positionMmFromFront: p.positionMmFromFront,
+          lengthMm: p.lengthMm,
+          widthMm: 1000,
+        })),
+      });
+      setResult(data);
+    } catch (e) {
+      setResult(null);
+      setError(extractErrorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedVehicleId, pallets]);
+
+  // Tinh toan mac dinh ngay khi co xe dau tien.
+  useEffect(() => {
+    if (selectedVehicleId && !result) {
+      void handleCalculate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedVehicleId]);
+
+  // ---- Cap nhat pallet ----
   const handleUpdatePalletWeight = (id: string, weightKg: number) => {
     setPallets((prev) =>
       prev.map((p) => (p.id === id ? { ...p, weightKg: Math.max(0, weightKg) } : p))
@@ -205,57 +134,136 @@ export const AxleLoadPage: React.FC = () => {
   };
 
   const handleUpdatePalletPosition = (id: string, posMm: number) => {
-    const maxPos = selectedTruck.bodyLengthMm - 1200;
+    const maxPos = bodyLengthMm - 1200;
     setPallets((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, positionMmFromFront: Math.max(0, Math.min(maxPos, posMm)) } : p))
+      prev.map((p) =>
+        p.id === id
+          ? { ...p, positionMmFromFront: Math.max(0, Math.min(maxPos, posMm)) }
+          : p
+      )
     );
+  };
+
+  const handleAddPallet = () => {
+    setPallets((prev) => [
+      ...prev,
+      {
+        id: `p-${prev.length + 1}-${Date.now()}`,
+        name: `Pallet #${prev.length + 1}`,
+        weightKg: 1000,
+        positionMmFromFront: Math.min(
+          Math.max(0, bodyLengthMm - 1200),
+          prev.length * 1400 + 400
+        ),
+        lengthMm: 1200,
+      },
+    ]);
+  };
+
+  const handleRemovePallet = (id: string) => {
+    setPallets((prev) => prev.filter((p) => p.id !== id));
   };
 
   const handleApplyPreset = (presetType: 'balanced' | 'rearHeavy' | 'frontHeavy') => {
     if (presetType === 'balanced') {
       setPallets([
-        { id: 'p-1', name: 'Pallet Sữa #01', weightKg: 1900, positionMmFromFront: 400, lengthMm: 1200 },
-        { id: 'p-2', name: 'Pallet Nước #02', weightKg: 2000, positionMmFromFront: 1800, lengthMm: 1200 },
-        { id: 'p-3', name: 'Pallet Dầu #03', weightKg: 2000, positionMmFromFront: 3200, lengthMm: 1200 },
-        { id: 'p-4', name: 'Pallet Bột #04', weightKg: 1900, positionMmFromFront: 4600, lengthMm: 1200 },
+        { id: 'p-1', name: 'Pallet #01', weightKg: 1900, positionMmFromFront: 400, lengthMm: 1200 },
+        { id: 'p-2', name: 'Pallet #02', weightKg: 2000, positionMmFromFront: 1800, lengthMm: 1200 },
+        { id: 'p-3', name: 'Pallet #03', weightKg: 2000, positionMmFromFront: 3200, lengthMm: 1200 },
+        { id: 'p-4', name: 'Pallet #04', weightKg: 1900, positionMmFromFront: 4600, lengthMm: 1200 },
       ]);
     } else if (presetType === 'rearHeavy') {
       setPallets([
-        { id: 'p-1', name: 'Pallet Nhẹ #01', weightKg: 800, positionMmFromFront: 400, lengthMm: 1200 },
-        { id: 'p-2', name: 'Pallet Nhẹ #02', weightKg: 800, positionMmFromFront: 1800, lengthMm: 1200 },
-        { id: 'p-3', name: 'Pallet Nặng #03', weightKg: 3500, positionMmFromFront: 4200, lengthMm: 1200 },
-        { id: 'p-4', name: 'Pallet Rất Nặng #04', weightKg: 4200, positionMmFromFront: 5800, lengthMm: 1200 },
+        { id: 'p-1', name: 'Pallet #01', weightKg: 800, positionMmFromFront: 400, lengthMm: 1200 },
+        { id: 'p-2', name: 'Pallet #02', weightKg: 800, positionMmFromFront: 1800, lengthMm: 1200 },
+        { id: 'p-3', name: 'Pallet #03', weightKg: 3500, positionMmFromFront: 4200, lengthMm: 1200 },
+        { id: 'p-4', name: 'Pallet #04', weightKg: 4200, positionMmFromFront: 5800, lengthMm: 1200 },
       ]);
-    } else if (presetType === 'frontHeavy') {
+    } else {
       setPallets([
-        { id: 'p-1', name: 'Pallet Nặng #01', weightKg: 4000, positionMmFromFront: 100, lengthMm: 1200 },
-        { id: 'p-2', name: 'Pallet Nặng #02', weightKg: 3800, positionMmFromFront: 1400, lengthMm: 1200 },
-        { id: 'p-3', name: 'Pallet Nhẹ #03', weightKg: 800, positionMmFromFront: 3800, lengthMm: 1200 },
-        { id: 'p-4', name: 'Pallet Nhẹ #04', weightKg: 600, positionMmFromFront: 5200, lengthMm: 1200 },
+        { id: 'p-1', name: 'Pallet #01', weightKg: 4000, positionMmFromFront: 100, lengthMm: 1200 },
+        { id: 'p-2', name: 'Pallet #02', weightKg: 3800, positionMmFromFront: 1400, lengthMm: 1200 },
+        { id: 'p-3', name: 'Pallet #03', weightKg: 800, positionMmFromFront: 3800, lengthMm: 1200 },
+        { id: 'p-4', name: 'Pallet #04', weightKg: 600, positionMmFromFront: 5200, lengthMm: 1200 },
       ]);
     }
   };
 
-  // Cargo Bed SVG dimensions
+  // ---- Sodo truc cho AxleSchema ----
+  const axles: AxleInfo[] = useMemo(() => {
+    if (!result) return [];
+
+    const buildTires = (
+      positions: string[],
+      isOverloaded: boolean
+    ): AxleInfo['tires'] =>
+      positions.map((position) => ({
+        position,
+        pressurePsi: 0,
+        tempCelsius: 0,
+        status: isOverloaded ? ('critical' as const) : ('normal' as const),
+      }));
+
+    const list: AxleInfo[] = [
+      {
+        axleIndex: 1,
+        axleType: 'front',
+        loadKg: result.frontAxleLoadKg,
+        limitKg: result.frontAxleLimitKg,
+        tires: buildTires(['FL', 'FR'], result.isFrontOverloaded),
+      },
+    ];
+
+    if (result.axleCount >= 3) {
+      list.push({
+        axleIndex: 2,
+        axleType: 'rear',
+        loadKg: result.rearAxleLoadKg,
+        limitKg: result.rearAxleLimitKg,
+        tires: buildTires(['RL1', 'RL2', 'RR2', 'RR1'], result.isRearOverloaded),
+      });
+    }
+
+    if (result.axleCount >= 4) {
+      list.push({
+        axleIndex: 3,
+        axleType: 'rear',
+        loadKg: Math.round(result.rearAxleLoadKg / 2),
+        limitKg: Math.round(result.rearAxleLimitKg / 2),
+        tires: buildTires(['R2L1', 'R2L2', 'R2R2', 'R2R1'], result.isRearOverloaded),
+      });
+    }
+
+    return list;
+  }, [result]);
+
+  // ---- Hinh hoa SVG thung hang ----
   const svgWidth = 720;
   const svgHeight = 220;
   const bedX = 90;
   const bedY = 40;
   const bedWidth = 580;
   const bedHeight = 140;
+  const scaleMmToPx = bedWidth / bodyLengthMm;
 
-  // Scale: bedWidth represents selectedTruck.bodyLengthMm
-  const scaleMmToPx = bedWidth / selectedTruck.bodyLengthMm;
+  const cogMm = result?.centerOfGravityMmFromFront ?? 0;
+  const frontPct = result?.frontAxleUtilizationPct ?? 0;
+  const rearPct = result?.rearAxleUtilizationPct ?? 0;
+
+  const loadColor = (pct: number) =>
+    pct > 100
+      ? 'var(--vdbus-color-error-text)'
+      : pct > 85
+        ? 'var(--vdbus-color-warning-text)'
+        : 'var(--vdbus-color-primary)';
 
   return (
-    <div style={{ padding: 'var(--vdbus-space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--vdbus-space-4)' }}>
-      {/* Page Header */}
+    <div className="vdbus-page">
       <PageHeader
-        title="Bàn Mô phỏng Xếp hàng & Phân bổ Tải trọng Trục (Axle Load)"
-        subtitle="Mô phỏng cơ học mô-men tĩnh học: tính toán vị trí trọng tâm hàng hóa (CoG) và lực đè lên trục trước/trục sau kèm khuyến nghị dời hàng"
-        badge={<MockDataBadge />}
+        title="Phân bổ Tải trọng Trục (Axle Load)"
+        subtitle="Tính toán mô-men tĩnh học: vị trí trọng tâm hàng hóa (CoG) và lực đè lên trục trước/trục sau theo quy chuẩn đăng kiểm"
         actions={
-          <div style={{ display: 'flex', gap: 'var(--vdbus-space-2)' }}>
+          <div style={{ display: 'flex', gap: 'var(--vdbus-space-2)', flexWrap: 'wrap' }}>
             <Button variant="outline" size="sm" onClick={() => handleApplyPreset('balanced')}>
               Cấu hình: Cân bằng
             </Button>
@@ -265,88 +273,125 @@ export const AxleLoadPage: React.FC = () => {
             <Button variant="outline" size="sm" onClick={() => handleApplyPreset('frontHeavy')}>
               Cấu hình: Lệch đầu
             </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void handleCalculate()}
+              disabled={loading || !selectedVehicleId}
+            >
+              <IconRefresh size={14} />
+              {loading ? 'Đang tính...' : 'Tính toán'}
+            </Button>
           </div>
         }
       />
 
-      {/* Mechanics Explanation & Regulatory Banner */}
-      <Banner
-        variant={calculation.statusVariant}
-        title={`Kết luận kỹ thuật: ${calculation.statusTitle}`}
-      >
-        <div>{calculation.recommendation}</div>
-        <div style={{ marginTop: 'var(--vdbus-space-1)', fontSize: 'var(--vdbus-font-size-xs)', opacity: 0.9 }}>
-          Công thức mô-men tĩnh học: F_rear = [W_cargo * (D_front + CoG) / Wheelbase] + F_empty_rear. Biên sai số ước tính: +/- 3% (+/- {calculation.marginKg} kg). Kết quả tính toán mang tính khuyến cáo chuyên môn, cần đối chiếu quy định đăng kiểm.
-        </div>
-      </Banner>
+      {error && (
+        <Banner variant="error" title="Không tính toán được phân bổ tải trọng">
+          {error}
+        </Banner>
+      )}
 
-      {/* Upper Vehicle Preset Bar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 'var(--vdbus-space-3)',
-          backgroundColor: 'var(--vdbus-color-bg-surface)',
-          padding: 'var(--vdbus-space-3)',
-          borderRadius: 'var(--vdbus-radius-md)',
-          border: 'var(--vdbus-border-width) solid var(--vdbus-color-border-subtle)',
-        }}
-      >
-        <span style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 'var(--vdbus-font-weight-medium)', color: 'var(--vdbus-color-text-primary)' }}>
-          Phương tiện mô phỏng:
+      {result && (
+        <Banner variant={statusVariant(result.status)} title={`Kết luận kỹ thuật: ${result.status}`}>
+          <div>{result.recommendation}</div>
+          <div className="vdbus-cell__muted">
+            Công thức: {result.formulaSummary}. Biên sai số ước tính: +/-
+            {result.marginOfErrorPercentage}%.
+          </div>
+          <div className="vdbus-cell__muted">{result.disclaimer}</div>
+        </Banner>
+      )}
+
+      {/* Thanh chon phuong tien */}
+      <div className="vdbus-toolbar">
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 'var(--vdbus-space-1)',
+            fontSize: 'var(--vdbus-font-size-sm)',
+            fontWeight: 'var(--vdbus-font-weight-semibold)',
+            color: 'var(--vdbus-color-text-primary)',
+          }}
+        >
+          <IconTruck size={14} /> Phương tiện:
         </span>
-        <div style={{ width: '360px' }}>
+        <div style={{ width: '360px', maxWidth: '100%' }}>
           <Select
             size="sm"
-            value={selectedTruckId}
-            onChange={(e) => setSelectedTruckId(e.target.value)}
-            options={truckPresets.map((t) => ({
-              value: t.id,
-              label: `${t.name} (${t.licensePlate})`,
+            value={selectedVehicleId}
+            onChange={(e) => setSelectedVehicleId(e.target.value)}
+            options={vehicles.map((v) => ({
+              value: v.id,
+              label: `${v.licensePlate} - ${v.makeModel} (${v.axleCount} trục)`,
             }))}
           />
         </div>
 
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--vdbus-space-2)', fontSize: 'var(--vdbus-font-size-xs)' }}>
-          <Badge variant="info">Chiều dài thùng: {selectedTruck.bodyLengthMm / 1000} m</Badge>
-          <Badge variant="info">Chiều dài cơ sở (Wheelbase): {selectedTruck.wheelbaseMm / 1000} m</Badge>
-          <Badge variant="neutral">Tải trọng tối đa: {selectedTruck.maxPayloadKg.toLocaleString('vi-VN')} kg</Badge>
+        <div style={{ display: 'flex', gap: 'var(--vdbus-space-2)', marginLeft: 'auto' }}>
+          <Badge variant="info">Chiều dài thùng: {bodyLengthMm / 1000} m</Badge>
+          {selectedVehicle && (
+            <Badge variant="neutral">
+              Tải trọng tối đa: {selectedVehicle.maxPayloadKg.toLocaleString('vi-VN')} kg
+            </Badge>
+          )}
+          {result && <Badge variant="info">{result.axleCount} trục xe</Badge>}
         </div>
       </div>
 
-      {/* Main Simulation View: 2D Visual Packing Bed & Axle Load Gauges */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: 'var(--vdbus-space-4)' }}>
-        {/* Left: Interactive 2D Visual Cargo Bed */}
-        <div
-          style={{
-            backgroundColor: 'var(--vdbus-color-bg-surface)',
-            borderRadius: 'var(--vdbus-radius-md)',
-            border: 'var(--vdbus-border-width) solid var(--vdbus-color-border-subtle)',
-            padding: 'var(--vdbus-space-4)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--vdbus-space-3)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-text-primary)' }}>
-              Mặt bằng bố trí Pallet hàng hóa trong thùng xe (Top-down Visual Floorplan)
+      {/* Khung chinh */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1fr)',
+          gap: 'var(--vdbus-space-4)',
+        }}
+      >
+        {/* Trai: Mat bang bo tri pallet */}
+        <div className="vdbus-panel">
+          <div className="vdbus-panel__header">
+            <strong className="vdbus-panel__title">
+              Mặt bằng bố trí Pallet hàng hóa trong thùng xe (Top-down Floorplan)
             </strong>
-            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
-              Trọng tâm CoG: <strong>{calculation.cogMmFromFront} mm</strong> từ đầu thùng
+            <div className="vdbus-cell__muted">
+              Trọng tâm CoG: <strong>{cogMm} mm</strong> từ đầu thùng
             </div>
           </div>
 
-          {/* SVG Cargo Bed */}
-          <div style={{ width: '100%', height: '220px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: 'var(--vdbus-radius-base)', overflow: 'hidden' }}>
-            <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} style={{ width: '100%', height: '100%', backgroundColor: 'var(--vdbus-color-bg-subtle)' }}>
-              {/* Truck Cabin at Left */}
-              <rect x="20" y={bedY} width="60" height={bedHeight} rx="8" fill="var(--vdbus-color-border-strong)" opacity="0.8" />
-              <text x="50" y={bedY + bedHeight / 2} textAnchor="middle" fontSize="11" fill="var(--vdbus-color-text-inverse)" fontWeight="bold">
+          <div
+            style={{
+              width: '100%',
+              height: '220px',
+              border: '1px solid var(--vdbus-color-border-subtle)',
+              borderRadius: 'var(--vdbus-radius-base)',
+              overflow: 'hidden',
+            }}
+          >
+            <svg
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              style={{ width: '100%', height: '100%' }}
+            >
+              <rect
+                x="20"
+                y={bedY}
+                width="60"
+                height={bedHeight}
+                rx="8"
+                fill="var(--vdbus-color-border-strong)"
+                opacity="0.8"
+              />
+              <text
+                x="50"
+                y={bedY + bedHeight / 2}
+                textAnchor="middle"
+                fontSize="11"
+                fill="var(--vdbus-color-text-inverse)"
+                fontWeight="bold"
+              >
                 CABIN
               </text>
 
-              {/* Cargo Bed Container */}
               <rect
                 x={bedX}
                 y={bedY}
@@ -358,32 +403,63 @@ export const AxleLoadPage: React.FC = () => {
                 strokeWidth="2"
               />
 
-              {/* Bed Dimension Marker Line */}
-              <line x1={bedX} y1={bedY - 10} x2={bedX + bedWidth} y2={bedY - 10} stroke="var(--vdbus-color-text-muted)" strokeWidth="1" />
-              <text x={bedX + bedWidth / 2} y={bedY - 15} textAnchor="middle" fontSize="10" fill="var(--vdbus-color-text-muted)">
-                Chiều dài thùng: {selectedTruck.bodyLengthMm} mm
+              <line
+                x1={bedX}
+                y1={bedY - 10}
+                x2={bedX + bedWidth}
+                y2={bedY - 10}
+                stroke="var(--vdbus-color-text-muted)"
+                strokeWidth="1"
+              />
+              <text
+                x={bedX + bedWidth / 2}
+                y={bedY - 15}
+                textAnchor="middle"
+                fontSize="10"
+                fill="var(--vdbus-color-text-muted)"
+              >
+                Chiều dài thùng: {bodyLengthMm} mm
               </text>
 
-              {/* Front Axle Indicator under Bed */}
               <g>
-                <circle cx={bedX - 20} cy={bedY + bedHeight + 16} r="10" fill="var(--vdbus-color-primary)" />
-                <text x={bedX - 20} y={bedY + bedHeight + 34} textAnchor="middle" fontSize="9" fill="var(--vdbus-color-text-secondary)">
+                <circle
+                  cx={bedX - 20}
+                  cy={bedY + bedHeight + 16}
+                  r="10"
+                  fill="var(--vdbus-color-primary)"
+                />
+                <text
+                  x={bedX - 20}
+                  y={bedY + bedHeight + 34}
+                  textAnchor="middle"
+                  fontSize="9"
+                  fill="var(--vdbus-color-text-secondary)"
+                >
                   Trục trước
                 </text>
               </g>
 
-              {/* Rear Axle Indicator under Bed */}
               <g>
-                <circle cx={bedX + bedWidth - 80} cy={bedY + bedHeight + 16} r="10" fill="var(--vdbus-color-primary)" />
-                <text x={bedX + bedWidth - 80} y={bedY + bedHeight + 34} textAnchor="middle" fontSize="9" fill="var(--vdbus-color-text-secondary)">
+                <circle
+                  cx={bedX + bedWidth - 80}
+                  cy={bedY + bedHeight + 16}
+                  r="10"
+                  fill="var(--vdbus-color-primary)"
+                />
+                <text
+                  x={bedX + bedWidth - 80}
+                  y={bedY + bedHeight + 34}
+                  textAnchor="middle"
+                  fontSize="9"
+                  fill="var(--vdbus-color-text-secondary)"
+                >
                   Trục sau
                 </text>
               </g>
 
-              {/* Pallets placed in cargo bed */}
               {pallets.map((p, idx) => {
                 const pxX = bedX + p.positionMmFromFront * scaleMmToPx;
-                const pxWidth = p.lengthMm * scaleMmToPx;
+                const pxWidth = Math.max(6, p.lengthMm * scaleMmToPx);
 
                 return (
                   <g key={p.id}>
@@ -420,42 +496,54 @@ export const AxleLoadPage: React.FC = () => {
                 );
               })}
 
-              {/* Center of Gravity (CoG) Marker Line */}
               <line
-                x1={bedX + calculation.cogMmFromFront * scaleMmToPx}
+                x1={bedX + cogMm * scaleMmToPx}
                 y1={bedY}
-                x2={bedX + calculation.cogMmFromFront * scaleMmToPx}
+                x2={bedX + cogMm * scaleMmToPx}
                 y2={bedY + bedHeight}
                 stroke="var(--vdbus-color-error-text)"
                 strokeWidth="2.5"
                 strokeDasharray="4 2"
               />
               <circle
-                cx={bedX + calculation.cogMmFromFront * scaleMmToPx}
+                cx={bedX + cogMm * scaleMmToPx}
                 cy={bedY + bedHeight / 2}
                 r="6"
                 fill="var(--vdbus-color-error-text)"
               />
               <text
-                x={bedX + calculation.cogMmFromFront * scaleMmToPx}
+                x={bedX + cogMm * scaleMmToPx}
                 y={bedY + bedHeight + 14}
                 textAnchor="middle"
                 fontSize="9"
                 fontWeight="bold"
                 fill="var(--vdbus-color-error-text)"
               >
-                CoG ({calculation.cogMmFromFront} mm)
+                CoG ({cogMm} mm)
               </text>
             </svg>
           </div>
 
-          {/* Pallet Configuration Controls */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--vdbus-space-2)', marginTop: 'var(--vdbus-space-2)' }}>
-            <span style={{ fontSize: 'var(--vdbus-font-size-xs)', fontWeight: 'var(--vdbus-font-weight-medium)', color: 'var(--vdbus-color-text-secondary)' }}>
+          {/* Dieu khien pallet */}
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 'var(--vdbus-space-2)',
+              marginTop: 'var(--vdbus-space-3)',
+            }}
+          >
+            <span className="vdbus-cell__muted">
               Điều chỉnh trọng lượng & vị trí từng Pallet:
             </span>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--vdbus-space-3)' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 'var(--vdbus-space-3)',
+              }}
+            >
               {pallets.map((p, idx) => (
                 <div
                   key={p.id}
@@ -469,14 +557,31 @@ export const AxleLoadPage: React.FC = () => {
                     gap: 'var(--vdbus-space-1)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--vdbus-font-size-xs)' }}>
-                    <strong>Pallet #{idx + 1}: {p.name}</strong>
-                    <span>Khoảng cách: {p.positionMmFromFront} mm</span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 'var(--vdbus-font-size-xs)',
+                    }}
+                  >
+                    <strong>
+                      Pallet #{idx + 1}: {p.name}
+                    </strong>
+                    <span className="vdbus-cell__muted">
+                      Khoảng cách: {p.positionMmFromFront} mm
+                    </span>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--vdbus-space-2)' }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr auto',
+                      gap: 'var(--vdbus-space-2)',
+                      alignItems: 'end',
+                    }}
+                  >
                     <div>
-                      <label style={{ fontSize: '10px', color: 'var(--vdbus-color-text-muted)' }}>Khối lượng (kg)</label>
+                      <label className="vdbus-cell__muted">Khối lượng (kg)</label>
                       <Input
                         type="number"
                         size="sm"
@@ -485,119 +590,194 @@ export const AxleLoadPage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label style={{ fontSize: '10px', color: 'var(--vdbus-color-text-muted)' }}>Vị trí từ đầu xe (mm)</label>
+                      <label className="vdbus-cell__muted">Vị trí từ đầu xe (mm)</label>
                       <Input
                         type="number"
                         size="sm"
                         value={p.positionMmFromFront.toString()}
-                        onChange={(e) => handleUpdatePalletPosition(p.id, Number(e.target.value))}
+                        onChange={(e) =>
+                          handleUpdatePalletPosition(p.id, Number(e.target.value))
+                        }
                       />
                     </div>
+                    <Button variant="ghost" size="sm" onClick={() => handleRemovePallet(p.id)}>
+                      Xoá
+                    </Button>
                   </div>
                 </div>
               ))}
             </div>
+
+            <div>
+              <Button variant="outline" size="sm" onClick={handleAddPallet}>
+                Thêm pallet
+              </Button>
+            </div>
           </div>
         </div>
 
-        {/* Right: Axle Load Status & Schema */}
+        {/* Phai: Ket qua tai trong truc */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--vdbus-space-4)' }}>
-          {/* Summary Metric Cards */}
-          <div
-            style={{
-              backgroundColor: 'var(--vdbus-color-bg-surface)',
-              borderRadius: 'var(--vdbus-radius-md)',
-              border: 'var(--vdbus-border-width) solid var(--vdbus-color-border-subtle)',
-              padding: 'var(--vdbus-space-4)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 'var(--vdbus-space-3)',
-            }}
-          >
-            <strong style={{ fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-text-primary)' }}>
-              Kết quả Tải trọng Trục xe & Tổng tải (GVW)
-            </strong>
-
-            {/* Front Axle Load Meter */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--vdbus-font-size-xs)' }}>
-                <span>Trục trước (Dẫn hướng):</span>
-                <strong style={{ color: calculation.frontUtilPct > 100 ? 'var(--vdbus-color-error-text)' : 'var(--vdbus-color-text-primary)' }}>
-                  {calculation.totalFrontKg.toLocaleString('vi-VN')} kg / {selectedTruck.frontLimitKg.toLocaleString('vi-VN')} kg ({calculation.frontUtilPct}%)
-                </strong>
-              </div>
-              <div style={{ width: '100%', height: '8px', backgroundColor: 'var(--vdbus-color-bg-hover)', borderRadius: '4px', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    width: `${Math.min(100, calculation.frontUtilPct)}%`,
-                    height: '100%',
-                    backgroundColor: calculation.frontUtilPct > 100 ? 'var(--vdbus-color-error-text)' : calculation.frontUtilPct > 85 ? 'var(--vdbus-color-warning-text)' : 'var(--vdbus-color-primary)',
-                  }}
-                />
-              </div>
+          <div className="vdbus-panel">
+            <div className="vdbus-panel__header">
+              <strong className="vdbus-panel__title">
+                Kết quả Tải trọng Trục xe & Tổng tải (GVW)
+              </strong>
             </div>
 
-            {/* Rear Axle Load Meter */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--vdbus-font-size-xs)' }}>
-                <span>Trục sau (Chịu tải chính):</span>
-                <strong style={{ color: calculation.rearUtilPct > 100 ? 'var(--vdbus-color-error-text)' : 'var(--vdbus-color-text-primary)' }}>
-                  {calculation.totalRearKg.toLocaleString('vi-VN')} kg / {selectedTruck.rearLimitKg.toLocaleString('vi-VN')} kg ({calculation.rearUtilPct}%)
-                </strong>
-              </div>
-              <div style={{ width: '100%', height: '8px', backgroundColor: 'var(--vdbus-color-bg-hover)', borderRadius: '4px', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    width: `${Math.min(100, calculation.rearUtilPct)}%`,
-                    height: '100%',
-                    backgroundColor: calculation.rearUtilPct > 100 ? 'var(--vdbus-color-error-text)' : calculation.rearUtilPct > 85 ? 'var(--vdbus-color-warning-text)' : 'var(--vdbus-color-primary)',
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Gross Weight & Payload Total */}
             <div
               style={{
-                marginTop: 'var(--vdbus-space-2)',
-                padding: 'var(--vdbus-space-3)',
-                backgroundColor: 'var(--vdbus-color-bg-subtle)',
-                borderRadius: 'var(--vdbus-radius-base)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 'var(--vdbus-space-1)',
-                fontSize: 'var(--vdbus-font-size-xs)',
+                gap: 'var(--vdbus-space-3)',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Tổng khối lượng hàng hóa:</span>
-                <strong>{calculation.totalCargoWeightKg.toLocaleString('vi-VN')} kg</strong>
+              {/* Trục trước */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 'var(--vdbus-font-size-xs)',
+                  }}
+                >
+                  <span>Trục trước (Dẫn hướng):</span>
+                  <strong
+                    style={{
+                      color:
+                        frontPct > 100
+                          ? 'var(--vdbus-color-error-text)'
+                          : 'var(--vdbus-color-text-primary)',
+                    }}
+                  >
+                    {result
+                      ? `${result.frontAxleLoadKg.toLocaleString('vi-VN')} kg / ${result.frontAxleLimitKg.toLocaleString('vi-VN')} kg (${frontPct}%)`
+                      : '—'}
+                  </strong>
+                </div>
+                <div
+                  style={{
+                    width: '100%',
+                    height: '8px',
+                    backgroundColor: 'var(--vdbus-color-bg-subtle)',
+                    borderRadius: '4px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.min(100, frontPct)}%`,
+                      height: '100%',
+                      backgroundColor: loadColor(frontPct),
+                    }}
+                  />
+                </div>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Tổng tải trọng đoàn xe (GVW):</span>
-                <strong style={{ fontSize: 'var(--vdbus-font-size-sm)' }}>{calculation.grossWeightKg.toLocaleString('vi-VN')} kg</strong>
+
+              {/* Trục sau */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 'var(--vdbus-font-size-xs)',
+                  }}
+                >
+                  <span>Trục sau (Chịu tải chính):</span>
+                  <strong
+                    style={{
+                      color:
+                        rearPct > 100
+                          ? 'var(--vdbus-color-error-text)'
+                          : 'var(--vdbus-color-text-primary)',
+                    }}
+                  >
+                    {result
+                      ? `${result.rearAxleLoadKg.toLocaleString('vi-VN')} kg / ${result.rearAxleLimitKg.toLocaleString('vi-VN')} kg (${rearPct}%)`
+                      : '—'}
+                  </strong>
+                </div>
+                <div
+                  style={{
+                    width: '100%',
+                    height: '8px',
+                    backgroundColor: 'var(--vdbus-color-bg-subtle)',
+                    borderRadius: '4px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.min(100, rearPct)}%`,
+                      height: '100%',
+                      backgroundColor: loadColor(rearPct),
+                    }}
+                  />
+                </div>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--vdbus-color-text-muted)' }}>
-                <span>Biên sai số (+- 3%):</span>
-                <span>+/- {calculation.marginKg.toLocaleString('vi-VN')} kg</span>
+
+              {/* Tong hop */}
+              <div
+                style={{
+                  marginTop: 'var(--vdbus-space-2)',
+                  padding: 'var(--vdbus-space-3)',
+                  backgroundColor: 'var(--vdbus-color-bg-subtle)',
+                  borderRadius: 'var(--vdbus-radius-base)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 'var(--vdbus-space-1)',
+                  fontSize: 'var(--vdbus-font-size-xs)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Tổng khối lượng hàng hóa:</span>
+                  <strong>
+                    {result
+                      ? `${result.totalCargoWeightKg.toLocaleString('vi-VN')} kg`
+                      : '—'}
+                  </strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Tổng tải trọng đoàn xe (GVW):</span>
+                  <strong style={{ fontSize: 'var(--vdbus-font-size-sm)' }}>
+                    {result
+                      ? `${result.totalGrossWeightKg.toLocaleString('vi-VN')} kg`
+                      : '—'}
+                  </strong>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    color: 'var(--vdbus-color-text-muted)',
+                  }}
+                >
+                  <span>Biên sai số (+/- {result?.marginOfErrorPercentage ?? 3}%):</span>
+                  <span>
+                    +/-
+                    {result
+                      ? Math.round(
+                          (result.totalGrossWeightKg *
+                            (result.marginOfErrorPercentage ?? 3)) /
+                            100
+                        ).toLocaleString('vi-VN')
+                      : '—'}{' '}
+                    kg
+                  </span>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Vehicle Axle Schematic */}
-          <div
-            style={{
-              backgroundColor: 'var(--vdbus-color-bg-surface)',
-              borderRadius: 'var(--vdbus-radius-md)',
-              border: 'var(--vdbus-border-width) solid var(--vdbus-color-border-subtle)',
-              padding: 'var(--vdbus-space-4)',
-            }}
-          >
-            <AxleSchema
-              axleCount={selectedTruck.axleCount}
-              axles={calculation.axles}
-              title={`Sơ đồ tải trọng trục: ${selectedTruck.licensePlate}`}
-            />
+          {/* Sodo truc */}
+          <div className="vdbus-panel">
+            {result && (
+              <AxleSchema
+                axleCount={result.axleCount}
+                axles={axles}
+                title={`Sơ đồ tải trọng trục: ${result.licensePlate}`}
+              />
+            )}
           </div>
         </div>
       </div>

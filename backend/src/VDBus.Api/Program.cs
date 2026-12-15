@@ -89,7 +89,7 @@ else
 }
 
 // 4. JWT Authentication
-var jwtSecret = builder.Configuration["Jwt:Secret"] ?? "vdbus_super_secret_jwt_key_at_least_32_chars_long_for_security!";
+var jwtSecret = builder.Configuration["Jwt:Secret"] ?? "vdbus_super_secret_jwt_key_at_least_32_chars_long!";
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "VDBusPlatform";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "VDBusClients";
 var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret));
@@ -113,6 +113,19 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = jwtAudience,
         ClockSkew = System.TimeSpan.Zero
     };
+    options.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var accessToken = context.Request.Query["access_token"];
+            var path = context.HttpContext.Request.Path;
+            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/telematics"))
+            {
+                context.Token = accessToken;
+            }
+            return Task.CompletedTask;
+        }
+    };
 });
 
 builder.Services.AddAuthorization();
@@ -134,6 +147,9 @@ builder.Services.AddControllers()
     {
         options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
         options.JsonSerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
+        // Chấp nhận cả enum dạng chuỗi ("Delay") lẫn số (3) từ mobile/web.
+        options.JsonSerializerOptions.Converters.Add(
+            new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

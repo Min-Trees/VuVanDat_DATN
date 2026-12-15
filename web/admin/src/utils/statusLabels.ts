@@ -51,6 +51,7 @@ export const USER_ROLE_LABELS: Record<number, string> = {
   1: 'admin',
   2: 'dispatcher',
   3: 'accountant',
-  4: 'shipper',
+  4: 'fleetmanager',
   5: 'driver',
+  6: 'shipper',
 };

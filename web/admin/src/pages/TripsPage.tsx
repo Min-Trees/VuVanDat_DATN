@@ -90,7 +90,7 @@ export const TripsPage: React.FC = () => {
   const handleAdvanceStatus = async (trip: Trip) => {
     setAdvancingId(trip.id);
     try {
-      await tripsService.advanceStatus(trip.id);
+      await tripsService.advanceStatus(trip.id, 8, `Hoàn thành chuyến ${trip.tripCode} từ Web Admin`);
       addToast(`${t('trips.advanceStatus')}: ${trip.tripCode}`, 'success');
       await fetchTrips();
     } catch (err) {

@@ -32,60 +32,9 @@ export interface DriverItem {
   };
 }
 
-const fallbackDrivers: DriverItem[] = [
-  {
-    id: 'd1111111-1111-1111-1111-111111111111',
-    fullName: 'Nguyễn Văn Tuấn',
-    phoneNumber: '0905112233',
-    email: 'tuan.nv@vdbus.vn',
-    licenseNumber: '480192837465',
-    licenseClass: 'FC',
-    licenseExpiryDate: '2028-12-31T00:00:00Z',
-    status: 'Available',
-    assignedVehicle: {
-      licensePlate: '43H-012.88',
-      makeModel: 'Hyundai HD320',
-    },
-  },
-  {
-    id: 'd2222222-2222-2222-2222-222222222222',
-    fullName: 'Trần Văn Hoàng',
-    phoneNumber: '0912445566',
-    email: 'hoang.tv@vdbus.vn',
-    licenseNumber: '480283746519',
-    licenseClass: 'C',
-    licenseExpiryDate: '2027-08-15T00:00:00Z',
-    status: 'OnTrip',
-    assignedVehicle: {
-      licensePlate: '43C-189.24',
-      makeModel: 'Hino 500',
-    },
-  },
-  {
-    id: 'd3333333-3333-3333-3333-333333333333',
-    fullName: 'Lê Đình Bảo',
-    phoneNumber: '0935778899',
-    email: 'bao.ld@vdbus.vn',
-    licenseNumber: '480394857261',
-    licenseClass: 'C',
-    licenseExpiryDate: '2029-05-20T00:00:00Z',
-    status: 'Available',
-  },
-  {
-    id: 'd4444444-4444-4444-4444-444444444444',
-    fullName: 'Phạm Đức Mạnh',
-    phoneNumber: '0988665544',
-    email: 'manh.pd@vdbus.vn',
-    licenseNumber: '480485960172',
-    licenseClass: 'E',
-    licenseExpiryDate: '2026-11-30T00:00:00Z',
-    status: 'OffDuty',
-  },
-];
-
 export const DriversPage: React.FC = () => {
   const { addToast } = useToast();
-  const [drivers, setDrivers] = useState<DriverItem[]>(fallbackDrivers);
+  const [drivers, setDrivers] = useState<DriverItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -106,11 +55,11 @@ export const DriversPage: React.FC = () => {
     setIsLoading(true);
     try {
       const res = await apiClient.get<DriverItem[]>('/drivers');
-      if (Array.isArray(res.data) && res.data.length > 0) {
+      if (Array.isArray(res.data)) {
         setDrivers(res.data);
       }
     } catch {
-      // Fallback
+      addToast('Không tải được danh sách tài xế từ máy chủ — đang dùng dữ liệu tạm.', 'warning');
     } finally {
       setIsLoading(false);
     }
@@ -183,19 +132,12 @@ export const DriversPage: React.FC = () => {
         );
         addToast('Cập nhật thông tin tài xế thành công.', 'success');
       } else {
-        const newRecord: DriverItem = {
-          id: `d-local-${Date.now()}`,
-          ...payload,
-        };
-        try {
-          const res = await apiClient.post<DriverItem>('/drivers', payload);
-          if (res.data?.id) {
-            newRecord.id = res.data.id;
-          }
-        } catch {
-          // Local fallback
+        const res = await apiClient.post<DriverItem>('/drivers', payload);
+        if (res.data?.id) {
+          setDrivers((prev) => [res.data, ...prev]);
+        } else {
+          await fetchDrivers();
         }
-        setDrivers((prev) => [newRecord, ...prev]);
         addToast('Thêm tài xế mới thành công.', 'success');
       }
       setIsModalOpen(false);

@@ -336,7 +336,7 @@ export const InvoicesPage: React.FC = () => {
       render: (_: unknown, row: InvoiceItem) => (
         <div style={{ display: 'flex', gap: 'var(--vdbus-space-1)', flexWrap: 'wrap' }}>
           <Button variant="outline" size="sm" onClick={() => handleOpenEInvoice(row)}>
-            <IconFileText size={13} /> ePOD
+            <IconFileText size={13} /> HĐĐT
           </Button>
           <Button variant="outline" size="sm" onClick={() => handleOpenQr(row)}>
             <IconDownload size={13} /> QR

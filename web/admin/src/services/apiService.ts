@@ -146,7 +146,7 @@ export interface TollReconciliationResult {
 
 export const tollsService = {
   async getTransactions(tripId?: string): Promise<TollTransaction[]> {
-    const { data } = await apiClient.get<TollTransaction[]>('/tolls/transactions', {
+    const { data } = await apiClient.get<TollTransaction[]>('/tolls', {
       params: tripId ? { tripId } : undefined,
     });
     return data;
@@ -352,6 +352,81 @@ export interface Trip {
   createdAtUtc: string;
 }
 
+/**
+ * DTO chuyen xe day du theo entity `Trip` cua backend (co Include Vehicle/Driver/Orders/Stops).
+ * Backend serialize enum `TripStatus` thanh so nguyen, nen `status` la number.
+ */
+export interface TripStopDto {
+  id: string;
+  tripId: string;
+  stopOrder: number;
+  stopType: string; // Pickup, Delivery, Rest, Fuel
+  address: string;
+  latitude: number;
+  longitude: number;
+  scheduledArrivalUtc: string;
+  actualArrivalUtc: string | null;
+  actualDepartureUtc: string | null;
+  contactPerson: string;
+  contactPhone: string;
+  status: string;
+  notes: string;
+}
+
+export interface TripOrderDto {
+  id: string;
+  orderCode: string;
+  customerId: string;
+  status: number;
+  requiredVehicleType: number;
+  totalWeightKg: number;
+  totalVolumeCbm: number;
+  pickupAddress: string;
+  deliveryAddress: string;
+}
+
+export interface TripVehicleDto {
+  id: string;
+  licensePlate: string;
+  makeModel: string;
+  type: number;
+  axleCount: number;
+  lengthMm: number;
+  widthMm: number;
+  heightMm: number;
+  maxPayloadKg: number;
+  status: string;
+}
+
+export interface TripDriverDto {
+  id: string;
+  fullName: string;
+  licenseNumber: string;
+  phoneNumber: string;
+  status: string;
+  currentVehicleId: string | null;
+}
+
+export interface TripDto {
+  id: string;
+  tenantId: string;
+  tripCode: string;
+  vehicleId: string;
+  driverId: string;
+  status: number; // TripStatus: 0=Scheduled,1=AtPickup,2=Loading,3=InTransit,4=AtDelivery,5=Completed
+  startTimeUtc: string | null;
+  endTimeUtc: string | null;
+  totalDistanceKm: number;
+  estimatedFuelLitre: number;
+  totalTollAmountVnd: number;
+  notes: string;
+  createdAtUtc: string;
+  vehicle?: TripVehicleDto | null;
+  driver?: TripDriverDto | null;
+  orders?: TripOrderDto[];
+  stops?: TripStopDto[];
+}
+
 export const tripsService = {
   async getTrips(status?: string): Promise<Trip[]> {
     const { data } = await apiClient.get<Trip[]>('/trips', {
@@ -365,8 +440,23 @@ export const tripsService = {
     return data;
   },
 
-  async advanceStatus(tripId: string): Promise<void> {
-    await apiClient.post(`/trips/${tripId}/advance-status`);
+  /** Danh sach chuyen co Include Vehicle/Driver/Orders/Stops - dung cho bang dieu hanh. */
+  async getTripsDetailed(status?: number): Promise<TripDto[]> {
+    const { data } = await apiClient.get<TripDto[]>('/trips', {
+      params: status !== undefined ? { status } : undefined,
+    });
+    return data;
+  },
+
+  async advanceStatus(
+    tripId: string,
+    targetStatus = 8,
+    reason = 'Cập nhật tiến độ chuyến từ Web Admin'
+  ): Promise<void> {
+    await apiClient.post(`/trips/${tripId}/advance-status`, {
+      targetStatus,
+      reason,
+    });
   },
 };
 
@@ -410,18 +500,22 @@ export const ordersService = {
 
 export interface Vehicle {
   id: string;
+  tenantId: string;
   licensePlate: string;
-  vehicleType: string;
-  capacityKg: number;
-  capacityCbm: number;
-  status: string;
-  currentDriverId: string | null;
+  type: number; // VehicleType enum
+  makeModel: string;
+  maxPayloadKg: number;
+  cargoVolumeCbm: number;
+  lengthMm: number;
+  widthMm: number;
+  heightMm: number;
+  axleCount: number;
+  fuelConsumptionLitrePer100Km: number;
+  status: string; // Available, OnTrip, Maintenance, Inactive
   currentLocationLat: number | null;
   currentLocationLng: number | null;
-  odometerKm: number;
-  fuelType: string;
-  lastMaintenanceAtUtc: string | null;
-  nextMaintenanceAtUtc: string | null;
+  lastLocationUpdateUtc: string | null;
+  isSimulated: boolean;
 }
 
 export const vehiclesService = {
@@ -482,28 +576,46 @@ export const invoicesService = {
   },
 
   async reconcileAndMarkPaid(invoiceId: string, request: {
-    bankTransactionId: string;
-    paidAmountVnd: number;
+    bankTransactionId?: string;
+    paymentReference?: string;
+    notes?: string;
+    paidAmountVnd?: number;
     paidAtUtc?: string;
   }): Promise<void> {
-    await apiClient.post(`/invoices/${invoiceId}/reconcile`, request);
+    await apiClient.post(`/invoices/${invoiceId}/reconcile`, {
+      paymentReference: request.paymentReference ?? request.bankTransactionId ?? '',
+      notes: request.notes ?? `Xác nhận thanh toán ${request.paidAmountVnd ?? ''}`,
+    });
   },
 };
 
 // ===========================================================================
 // 11. TELEMATICS - Dinh vi & IoT
 // ===========================================================================
+export interface TirePressureItemDto {
+  position: string; // FrontLeft, FrontRight, RearAxle1LeftOuter...
+  pressurePsi: number;
+  temperatureCelsius: number;
+  status: string; // Normal, LowPressure, HighPressure, HighTemp
+}
+
 export interface Telemetry {
+  tenantId: string;
   vehicleId: string;
-  tripId: string | null;
+  licensePlate: string;
+  deviceId: string | null;
   latitude: number;
   longitude: number;
-  speedKph: number;
-  heading: number;
-  engineTempC: number;
-  cargoTempC: number | null;
-  fuelLevelPercent: number | null;
+  speedKmh: number;
+  headingDegrees: number;
+  temperatureCelsius: number | null; // Nhiet do thung hang (chuoi lanh)
+  humidityPercentage: number | null;
+  fuelLevelPercentage: number | null;
+  tirePressures: TirePressureItemDto[];
+  tirePressuresJson: string | null;
+  isDoorOpen: boolean | null;
   recordedAtUtc: string;
+  isSimulated: boolean;
 }
 
 export const telematicsService = {
@@ -512,8 +624,17 @@ export const telematicsService = {
     return data;
   },
 
-  async getVehicleHistory(vehicleId: string): Promise<Telemetry[]> {
-    const { data } = await apiClient.get<Telemetry[]>(`/telematics/vehicle/${vehicleId}/history`);
+  async getVehicleHistory(
+    vehicleId: string,
+    fromUtc?: string,
+    toUtc?: string
+  ): Promise<Telemetry[]> {
+    const { data } = await apiClient.get<Telemetry[]>(`/telematics/vehicle/${vehicleId}/history`, {
+      params: {
+        ...(fromUtc ? { fromUtc } : {}),
+        ...(toUtc ? { toUtc } : {}),
+      },
+    });
     return data;
   },
 };
@@ -547,39 +668,27 @@ export const hosService = {
 // ===========================================================================
 // 13. PNL - Hieu qua hoat dong
 // ===========================================================================
-export interface PnLSummary {
-  totalRevenueVnd: number;
-  totalCostVnd: number;
-  grossProfitVnd: number;
-  grossMarginPercent: number;
-  revenuePerVehicleVnd: number;
-  averageTripMarginVnd: number;
-  periodStartUtc: string;
-  periodEndUtc: string;
-}
-
-export const pnlService = {
-  async getSummary(from?: string, to?: string): Promise<PnLSummary> {
-    const { data } = await apiClient.get<PnLSummary>('/pnl/summary', {
-      params: { from, to },
-    });
-    return data;
-  },
-};
+// Xem `pnlService` (muc 25) de lay day du phuong vien theo xe/chuyen/KH/tuyen.
 
 // ===========================================================================
 // 14. MAINTENANCE / FUEL / GEOFENCE / POD
 // ===========================================================================
 export interface MaintenanceOrder {
   id: string;
+  tenantId: string;
   vehicleId: string;
-  licensePlate: string;
-  serviceType: string;
-  scheduledAtUtc: string;
-  completedAtUtc: string | null;
-  status: string;
-  costVnd: number;
-  workshopName: string;
+  orderCode: string;
+  maintenanceType: string;
+  odometerKm: number;
+  totalCostVnd: number;
+  garageName: string;
+  description: string;
+  partsReplaced: string;
+  scheduledDateUtc: string;
+  completedDateUtc: string | null;
+  status: string; // Scheduled, InProgress, Completed
+  invoiceDocumentUrl: string;
+  isSimulated: boolean;
 }
 
 export const maintenanceService = {
@@ -590,8 +699,29 @@ export const maintenanceService = {
     return data;
   },
 
-  async completeOrder(id: string, notes?: string): Promise<void> {
-    await apiClient.put(`/maintenance/orders/${id}/complete`, { notes });
+  async completeOrder(
+    id: string,
+    payload:
+      | string
+      | {
+          totalCostVnd?: number;
+          description?: string;
+          partsReplaced?: string;
+          invoiceDocumentUrl?: string;
+          odometerKm?: number;
+        } = {}
+  ): Promise<void> {
+    const req =
+      typeof payload === 'string'
+        ? { description: payload, totalCostVnd: 0, partsReplaced: '', invoiceDocumentUrl: '', odometerKm: 0 }
+        : {
+            totalCostVnd: payload.totalCostVnd ?? 0,
+            description: payload.description ?? '',
+            partsReplaced: payload.partsReplaced ?? '',
+            invoiceDocumentUrl: payload.invoiceDocumentUrl ?? '',
+            odometerKm: payload.odometerKm ?? 0,
+          };
+    await apiClient.put(`/maintenance/orders/${id}/complete`, req);
   },
 };
 
@@ -723,6 +853,461 @@ export const usersService = {
       `/admin/users/${id}/status`,
       { isActive }
     );
+    return data;
+  },
+};
+
+// ===========================================================================
+// 25. PNL - Báo cáo lãi lỗ đa chiều (summary + theo xe/chuyến/KH/tuyến)
+// ===========================================================================
+export interface PnLSummaryDto {
+  fromUtc: string;
+  toUtc: string;
+  freightRevenueVnd: number;
+  detentionRevenueVnd: number;
+  totalRevenueVnd: number;
+  fuelCostVnd: number;
+  tollCostVnd: number;
+  driverWageCostVnd: number;
+  maintenanceCostVnd: number;
+  totalCostVnd: number;
+  grossProfitVnd: number;
+  grossMarginPercentage: number;
+  totalTripsCompleted: number;
+  totalDistanceKm: number;
+}
+
+export interface PnLByVehicleDto {
+  vehicleId: string;
+  licensePlate: string;
+  makeModel: string;
+  tripCount: number;
+  totalDistanceKm: number;
+  revenueVnd: number;
+  fuelCostVnd: number;
+  tollCostVnd: number;
+  driverWageVnd: number;
+  maintenanceCostVnd: number;
+  totalCostVnd: number;
+  netProfitVnd: number;
+  marginPercentage: number;
+}
+
+export interface PnLByTripDto {
+  tripId: string;
+  tripCode: string;
+  vehiclePlate: string;
+  driverName: string;
+  distanceKm: number;
+  revenueVnd: number;
+  fuelCostVnd: number;
+  tollCostVnd: number;
+  driverWageVnd: number;
+  totalCostVnd: number;
+  netProfitVnd: number;
+  marginPercentage: number;
+}
+export interface PnLByCustomerDto {
+  customerId: string;
+  customerName: string;
+  customerCode: string;
+  totalOrders: number;
+  freightRevenueVnd: number;
+  detentionRevenueVnd: number;
+  totalRevenueVnd: number;
+  estimatedDirectCostVnd: number;
+  netProfitVnd: number;
+  marginPercentage: number;
+}
+
+export interface PnLByRouteDto {
+  routeName: string;
+  totalTrips: number;
+  totalDistanceKm: number;
+  revenueVnd: number;
+  totalCostVnd: number;
+  netProfitVnd: number;
+  marginPercentage: number;
+}
+
+export const pnlService = {
+  async getSummary(from?: string, to?: string): Promise<PnLSummaryDto> {
+    const { data } = await apiClient.get<PnLSummaryDto>('/pnl/summary', {
+      params: { from, to },
+    });
+    return data;
+  },
+
+  async getByVehicle(from?: string, to?: string): Promise<PnLByVehicleDto[]> {
+    const { data } = await apiClient.get<PnLByVehicleDto[]>('/pnl/by-vehicle', {
+      params: { from, to },
+    });
+    return data;
+  },
+
+  async getByTrip(from?: string, to?: string): Promise<PnLByTripDto[]> {
+    const { data } = await apiClient.get<PnLByTripDto[]>('/pnl/by-trip', {
+      params: { from, to },
+    });
+    return data;
+  },
+
+  async getByCustomer(from?: string, to?: string): Promise<PnLByCustomerDto[]> {
+    const { data } = await apiClient.get<PnLByCustomerDto[]>('/pnl/by-customer', {
+      params: { from, to },
+    });
+    return data;
+  },
+
+  async getByRoute(from?: string, to?: string): Promise<PnLByRouteDto[]> {
+    const { data } = await apiClient.get<PnLByRouteDto[]>('/pnl/by-route', {
+      params: { from, to },
+    });
+    return data;
+  },
+};
+
+// ===========================================================================
+// 26. HOS - Thời gian lái & giai đoạn cho tài xế (fleet overview)
+// ===========================================================================
+export interface HosFleetOverviewDto {
+  driverId: string;
+  driverName: string;
+  vehiclePlate: string;
+  continuousDrivingMinutes: number;
+  remainingContinuousMinutes: number;
+  dailyDrivingMinutes: number;
+  remainingDailyMinutes: number;
+  alertLevel: number;
+  alertMessage: string;
+  nextRequiredRestMinutes: number;
+  legalNotice: string;
+}
+
+export const hosFleetService = {
+  async getFleetOverview(): Promise<HosFleetOverviewDto[]> {
+    const { data } = await apiClient.get<HosFleetOverviewDto[]>('/hos/fleet-overview');
+    return data;
+  },
+
+  async getDriverStatus(driverId: string): Promise<HosFleetOverviewDto> {
+    const { data } = await apiClient.get<HosFleetOverviewDto>(`/hos/driver/${driverId}`);
+    return data;
+  },
+};
+
+// ===========================================================================
+// 27. DETENTION - Phi neo xe kho hang
+// ===========================================================================
+export interface DetentionRecordDto {
+  id: string;
+  geofenceId: string;
+  vehicleId: string;
+  tripId: string | null;
+  customerId: string | null;
+  arrivedAtUtc: string;
+  departedAtUtc: string | null;
+  freeTimeMinutes: number;
+  detentionMinutes: number;
+  detentionFeeVnd: number;
+  status: string;
+  notes: string | null;
+  geofence?: { id: string; name: string } | null;
+  vehicle?: { id: string; licensePlate: string } | null;
+  customer?: { id: string; name: string } | null;
+}
+
+export const detentionService = {
+  async getRecords(status?: string): Promise<DetentionRecordDto[]> {
+    const { data } = await apiClient.get<DetentionRecordDto[]>('/geofences/detention-records', {
+      params: status ? { status } : undefined,
+    });
+    return data;
+  },
+};
+
+// ===========================================================================
+// 27. AXLE LOAD - Phân bổ tải trọng trên trục
+// ===========================================================================
+export interface PalletItemDto {
+  palletCode: string;
+  weightKg: number;
+  positionMmFromFront: number; // Khoang cach tu dau thung xe (mm)
+  lengthMm: number; // Chuan pallet 1200 x 1000 mm
+  widthMm: number;
+}
+
+export interface AxleLoadResultDto {
+  vehicleId: string;
+  licensePlate: string;
+  axleCount: number;
+  totalGrossWeightKg: number;
+  totalCargoWeightKg: number;
+  centerOfGravityMmFromFront: number;
+  frontAxleLoadKg: number;
+  frontAxleLimitKg: number;
+  frontAxleUtilizationPct: number;
+  isFrontOverloaded: boolean;
+  rearAxleLoadKg: number;
+  rearAxleLimitKg: number;
+  rearAxleUtilizationPct: number;
+  isRearOverloaded: boolean;
+  marginOfErrorPercentage: number;
+  status: string;
+  recommendation: string;
+  formulaSummary: string;
+  disclaimer: string;
+}
+
+export const axleLoadService = {
+  async calculate(payload: {
+    vehicleId: string;
+    orderId?: string;
+    pallets: PalletItemDto[];
+    totalCargoWeightKg?: number;
+    customCenterOfGravityMm?: number;
+  }): Promise<AxleLoadResultDto> {
+    const { data } = await apiClient.post<AxleLoadResultDto>('/axleload/calculate', payload);
+    return data;
+  },
+};
+
+// ===========================================================================
+// 28. FUEL - Hóa đơn nhiên liệu & đánh giá tiêu hao
+// ===========================================================================
+export interface FuelRecordDto {
+  id: string;
+  tenantId: string;
+  vehicleId: string;
+  vehiclePlate: string;
+  driverId: string | null;
+  driverName: string;
+  tripId: string | null;
+  odometerKm: number;
+  fuelLitre: number;
+  unitPriceVnd: number;
+  totalAmountVnd: number;
+  stationName: string;
+  sensorLitreBeforeRefuel: number | null;
+  sensorLitreAfterRefuel: number | null;
+  abnormalityScore: number;
+  abnormalityReason: string;
+  confidenceRating: number;
+  purchasedAtUtc: string;
+  isSimulated: boolean;
+}
+
+export interface FuelEvaluationDto {
+  vehicleId: string;
+  licensePlate: string;
+  makeModel: string;
+  standardConsumptionLitrePer100Km: number;
+  actualConsumptionLitrePer100Km: number;
+  totalFuelLitre: number;
+  totalDistanceKm: number;
+  totalFuelCostVnd: number;
+  variancePercentage: number;
+  abnormalEventsCount: number;
+  evaluationStatus: string;
+  evaluationSummary: string;
+}
+
+export const fuelService = {
+  async getRecords(params?: {
+    vehicleId?: string;
+    fromDate?: string;
+    toDate?: string;
+    onlyAnomalies?: boolean;
+  }): Promise<FuelRecordDto[]> {
+    const { data } = await apiClient.get<FuelRecordDto[]>('/fuel', { params });
+    return data;
+  },
+
+  async getEvaluation(vehicleId: string, fromDate: string, toDate: string): Promise<FuelEvaluationDto> {
+    const { data } = await apiClient.get<FuelEvaluationDto>('/fuel/summary', {
+      params: { vehicleId, fromDate, toDate },
+    });
+    return data;
+  },
+
+  async createRecord(request: {
+    vehicleId: string;
+    driverId?: string | null;
+    tripId?: string | null;
+    odometerKm: number;
+    fuelLitre: number;
+    unitPriceVnd: number;
+    stationName: string;
+    sensorLitreBeforeRefuel?: number | null;
+    sensorLitreAfterRefuel?: number | null;
+    purchasedAtUtc?: string | null;
+    receiptPhotoUrl?: string;
+    notes?: string;
+  }): Promise<FuelRecordDto> {
+    const { data } = await apiClient.post<FuelRecordDto>('/fuel', request);
+    return data;
+  },
+};
+
+// ===========================================================================
+// 29. FLEET TIRES - Quản lý lốp & cảnh báo TPMS
+// ===========================================================================
+export interface TireRecordDto {
+  id: string;
+  tenantId: string;
+  vehicleId: string;
+  licensePlate: string;
+  axlePosition: string; // Front, Rear, Spare
+  tireBrand: string;
+  tireSize: string;
+  treadDepthMm: number;
+  manufactureYear: number;
+  totalKmDriven: number;
+  installedAtUtc: string | null;
+  lastRotationAtUtc: string | null;
+  nextRotationDueUtc: string | null;
+  minTreadDepthMm: number;
+  needsReplacement: boolean;
+  notes: string;
+}
+
+export const tiresService = {
+  async getAll(vehicleId?: string): Promise<TireRecordDto[]> {
+    const { data } = await apiClient.get<TireRecordDto[]>('/fleet/tires', {
+      params: vehicleId ? { vehicleId } : undefined,
+    });
+    return data;
+  },
+
+  async getNeedsReplacement(): Promise<TireRecordDto[]> {
+    const { data } = await apiClient.get<TireRecordDto[]>('/fleet/tires/needs-replacement');
+    return data;
+  },
+};
+
+// ===========================================================================
+// 30. DASHBOARD - Tổng quan vận hành
+// ===========================================================================
+export interface DashboardSnapshotDto {
+  activeTrips: number;
+  totalVehicles: number;
+  availableVehicles: number;
+  onTripVehicles: number;
+  maintenanceVehicles: number;
+  totalDrivers: number;
+  activeDrivers: number;
+  driversOnTrip: number;
+  pendingOrders: number;
+  openAlerts: number;
+  totalFuelCostVnd: number;
+  totalDistanceKm: number;
+  revenueTodayVnd: number;
+}
+
+/**
+ * Backend chưa có endpoint dashboard tổng hợp, nên snapshot được ghép từ
+ * các endpoint nghiệp vụ có sẵn (chuyến, xe, tài xế, đơn hàng, P&L, cảnh báo).
+ */
+export const dashboardService = {
+  async getSnapshot(): Promise<DashboardSnapshotDto> {
+    const [trips, vehicles, drivers, orders, pnl, hos] = await Promise.all([
+      apiClient.get<unknown[]>('/trips').then((r) => r.data).catch(() => []),
+      apiClient.get<unknown[]>('/vehicles').then((r) => r.data).catch(() => []),
+      apiClient.get<unknown[]>('/drivers').then((r) => r.data).catch(() => []),
+      apiClient.get<unknown[]>('/orders').then((r) => r.data).catch(() => []),
+      apiClient.get<PnLSummaryDto>('/pnl/summary').then((r) => r.data).catch(() => null),
+      apiClient.get<HosFleetOverviewDto[]>('/hos/fleet-overview').then((r) => r.data).catch(() => []),
+    ]);
+
+    const asArray = <T>(value: unknown): T[] =>
+      Array.isArray(value) ? (value as T[]) : [];
+
+    const tripList = asArray<Record<string, unknown>>(trips);
+    const vehicleList = asArray<Record<string, unknown>>(vehicles);
+    const driverList = asArray<Record<string, unknown>>(drivers);
+    const orderList = asArray<Record<string, unknown>>(orders);
+    const hosList = asArray<HosFleetOverviewDto>(hos);
+
+    const vehicleByStatus = (status: string) =>
+      vehicleList.filter((v) => String(v.status ?? '').toLowerCase() === status).length;
+
+    const orderByStatus = (status: number) =>
+      orderList.filter((o) => o.status === status).length;
+
+    // TripStatus: 1=Scheduled, 2=InProgress, 3=Completed, 4=Cancelled
+    const activeTripCount = tripList.filter((t) => {
+      const status = typeof t.status === 'number' ? t.status : Number(t.status);
+      return status === 1 || status === 2;
+    }).length;
+
+    const driverOnTrip = driverList.filter((d) => {
+      const status = String(d.status ?? '').toLowerCase();
+      return status === 'ontrip' || status === 'on trip';
+    }).length;
+
+    return {
+      activeTrips: activeTripCount,
+      totalVehicles: vehicleList.length,
+      availableVehicles: vehicleByStatus('available'),
+      onTripVehicles: vehicleByStatus('ontrip'),
+      maintenanceVehicles: vehicleByStatus('maintenance'),
+      totalDrivers: driverList.length,
+      activeDrivers: driverList.filter((d) => d.isActive !== false).length,
+      // OrderStatus: 1=Draft, 2=PendingDispatch, 3=Assigned
+      pendingOrders: orderByStatus(1) + orderByStatus(2),
+      openAlerts: hosList.filter((h) => h.alertLevel > 0).length,
+      totalFuelCostVnd: pnl?.fuelCostVnd ?? 0,
+      totalDistanceKm: pnl?.totalDistanceKm ?? 0,
+      revenueTodayVnd: pnl?.totalRevenueVnd ?? 0,
+      // Tài xế đang chạy chuyến (dùng cho thẻ "Tài xế đang hoạt động").
+      driversOnTrip: driverOnTrip,
+    };
+  },
+};
+
+// ===========================================================================
+// 31. AXLE LOAD - Tinh toan phan bo tai trong truc
+// ===========================================================================
+// ===========================================================================
+// 32. VEHICLE DOCUMENTS - Ho so ve / han kiem dinh
+// ===========================================================================
+export interface VehicleDocumentDto {
+  id: string;
+  tenantId: string;
+  vehicleId: string;
+  documentType: string; // InspectionCertificate, Insurance, Registration, ...
+  documentNumber: string;
+  issuer: string;
+  issuedDateUtc: string;
+  expiryDateUtc: string;
+  alertBeforeDays: number;
+  isAlertActive: boolean;
+  fileScanUrl: string;
+  notes: string;
+  isSimulated: boolean;
+}
+
+export const vehicleDocumentsService = {
+  async getDocuments(params?: {
+    vehicleId?: string;
+    onlyExpiringSoon?: boolean;
+  }): Promise<VehicleDocumentDto[]> {
+    const { data } = await apiClient.get<VehicleDocumentDto[]>('/maintenance/documents', { params });
+    return data;
+  },
+
+  async createDocument(request: {
+    vehicleId: string;
+    documentType: string;
+    documentNumber: string;
+    issuer: string;
+    issuedDateUtc: string;
+    expiryDateUtc: string;
+    alertBeforeDays?: number;
+    fileScanUrl?: string;
+    notes?: string;
+  }): Promise<VehicleDocumentDto> {
+    const { data } = await apiClient.post<VehicleDocumentDto>('/maintenance/documents', request);
     return data;
   },
 };

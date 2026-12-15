@@ -35,69 +35,6 @@ export interface VehicleItem {
   isSimulated: boolean;
 }
 
-const fallbackVehicles: VehicleItem[] = [
-  {
-    id: 'v1111111-1111-1111-1111-111111111111',
-    licensePlate: '43C-189.24',
-    type: 'DryBox',
-    makeModel: 'Hino 500 FG8JJ7A',
-    maxPayloadKg: 8500,
-    cargoVolumeCbm: 42,
-    lengthMm: 7400,
-    widthMm: 2350,
-    heightMm: 2400,
-    axleCount: 2,
-    fuelConsumptionLitrePer100Km: 18.5,
-    status: 'Available',
-    isSimulated: true,
-  },
-  {
-    id: 'v2222222-2222-2222-2222-222222222222',
-    licensePlate: '43H-012.88',
-    type: 'Container',
-    makeModel: 'Hyundai HD320 Đầu kéo',
-    maxPayloadKg: 30000,
-    cargoVolumeCbm: 75,
-    lengthMm: 12200,
-    widthMm: 2500,
-    heightMm: 2600,
-    axleCount: 4,
-    fuelConsumptionLitrePer100Km: 32.0,
-    status: 'OnTrip',
-    isSimulated: true,
-  },
-  {
-    id: 'v3333333-3333-3333-3333-333333333333',
-    licensePlate: '43C-225.19',
-    type: 'Refrigerated',
-    makeModel: 'Isuzu FVR 900 Thùng lạnh',
-    maxPayloadKg: 7800,
-    cargoVolumeCbm: 38,
-    lengthMm: 6800,
-    widthMm: 2300,
-    heightMm: 2350,
-    axleCount: 2,
-    fuelConsumptionLitrePer100Km: 21.0,
-    status: 'Available',
-    isSimulated: true,
-  },
-  {
-    id: 'v4444444-4444-4444-4444-444444444444',
-    licensePlate: '92C-156.40',
-    type: 'Tarpaulin',
-    makeModel: 'Thaco Auman C160',
-    maxPayloadKg: 9100,
-    cargoVolumeCbm: 45,
-    lengthMm: 7600,
-    widthMm: 2350,
-    heightMm: 2500,
-    axleCount: 2,
-    fuelConsumptionLitrePer100Km: 19.0,
-    status: 'Maintenance',
-    isSimulated: true,
-  },
-];
-
 const vehicleTypeLabels: Record<string, string> = {
   DryBox: 'Tải thùng kín',
   Tarpaulin: 'Tải thùng bạt',
@@ -108,7 +45,7 @@ const vehicleTypeLabels: Record<string, string> = {
 
 export const VehiclesPage: React.FC = () => {
   const { addToast } = useToast();
-  const [vehicles, setVehicles] = useState<VehicleItem[]>(fallbackVehicles);
+  const [vehicles, setVehicles] = useState<VehicleItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -133,11 +70,11 @@ export const VehiclesPage: React.FC = () => {
     setIsLoading(true);
     try {
       const res = await apiClient.get<VehicleItem[]>('/vehicles');
-      if (Array.isArray(res.data) && res.data.length > 0) {
+      if (Array.isArray(res.data)) {
         setVehicles(res.data);
       }
     } catch {
-      // Fallback
+      addToast('Không tải được danh sách xe từ máy chủ — đang hiển thị dữ liệu tạm.', 'warning');
     } finally {
       setIsLoading(false);
     }
@@ -212,23 +149,15 @@ export const VehiclesPage: React.FC = () => {
         );
         addToast('Cập nhật phương tiện thành công.', 'success');
       } else {
-        const newRecord: VehicleItem = {
-          id: `v-local-${Date.now()}`,
+        const res = await apiClient.post<VehicleItem>('/vehicles', {
           ...formData,
-          isSimulated: true,
-        };
-        try {
-          const res = await apiClient.post<VehicleItem>('/vehicles', {
-            ...formData,
-            isSimulated: true,
-          });
-          if (res.data?.id) {
-            newRecord.id = res.data.id;
-          }
-        } catch {
-          // Lưu local state
+          isSimulated: false,
+        });
+        if (res.data?.id) {
+          setVehicles((prev) => [res.data, ...prev]);
+        } else {
+          await fetchVehicles();
         }
-        setVehicles((prev) => [newRecord, ...prev]);
         addToast('Thêm phương tiện mới thành công.', 'success');
       }
       setIsModalOpen(false);

@@ -11,6 +11,9 @@ vi.mock('@microsoft/signalr', () => {
       withAutomaticReconnect: vi.fn().mockReturnThis(),
       build: vi.fn().mockReturnValue({
         on: vi.fn(),
+        onreconnecting: vi.fn(),
+        onreconnected: vi.fn(),
+        onclose: vi.fn(),
         start: vi.fn().mockResolvedValue(undefined),
         invoke: vi.fn().mockResolvedValue(undefined),
         stop: vi.fn().mockResolvedValue(undefined),

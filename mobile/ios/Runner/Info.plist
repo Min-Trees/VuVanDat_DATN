@@ -45,5 +45,7 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>VDBus uses your location to show your truck position on the dispatch map in realtime.</string>
 </dict>
 </plist>

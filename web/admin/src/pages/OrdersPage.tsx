@@ -81,124 +81,15 @@ export interface OrderRecord {
   createdAtUtc: string;
 }
 
-const fallbackOrders: OrderRecord[] = [
-  {
-    id: 'o1111111-1111-1111-1111-111111111111',
-    orderCode: 'DH-20261024-8192',
-    customerId: 'c1111111-1111-1111-1111-111111111111',
-    customer: {
-      id: 'c1111111-1111-1111-1111-111111111111',
-      name: 'Vinamilk Chi nhánh ĐN',
-      phoneNumber: '0905123456',
-    },
-    pickupAddress: 'KCN Hòa Khánh, Liên Chiểu, Đà Nẵng',
-    pickupLat: 16.074,
-    pickupLng: 108.153,
-    pickupContactName: 'Kho vận Vinamilk',
-    pickupContactPhone: '0905111222',
-    pickupWindowStartUtc: '2026-10-24T08:00:00Z',
-    pickupWindowEndUtc: '2026-10-24T10:00:00Z',
-    deliveryAddress: 'Tổng kho Big C, 255 Hùng Vương, Đà Nẵng',
-    deliveryLat: 16.068,
-    deliveryLng: 108.212,
-    deliveryContactName: 'Bảo vệ Kho Big C',
-    deliveryContactPhone: '0905333444',
-    deliveryWindowStartUtc: '2026-10-24T14:00:00Z',
-    deliveryWindowEndUtc: '2026-10-24T17:00:00Z',
-    totalWeightKg: 5400,
-    totalVolumeCbm: 26,
-    freightAmountVnd: 4500000,
-    status: 'InTransit',
-    trackingToken: 'vdbus_trk_f91a82b4c73d9e018a4bc7102e3f49ab',
-    tripId: 't1111111-1111-1111-1111-111111111111',
-    trip: {
-      id: 't1111111-1111-1111-1111-111111111111',
-      tripCode: 'CH-20261024-4012',
-      vehicle: {
-        licensePlate: '43C-189.24',
-        makeModel: 'Hino 500 FG8JJ7A',
-      },
-      driver: {
-        fullName: 'Trần Văn Hoàng',
-        phoneNumber: '0912445566',
-      },
-    },
-    createdAtUtc: '2026-10-24T06:30:00Z',
-  },
-  {
-    id: 'o2222222-2222-2222-2222-222222222222',
-    orderCode: 'DH-20261024-9041',
-    customerId: 'c2222222-2222-2222-2222-222222222222',
-    customer: {
-      id: 'c2222222-2222-2222-2222-222222222222',
-      name: 'Thép Hòa Phát Dung Quất',
-      phoneNumber: '0912345678',
-    },
-    pickupAddress: 'KKT Dung Quất, Bình Sơn, Quảng Ngãi',
-    pickupLat: 15.342,
-    pickupLng: 108.784,
-    pickupContactName: 'Điều độ Cảng Hòa Phát',
-    pickupContactPhone: '0912555666',
-    pickupWindowStartUtc: '2026-10-24T09:00:00Z',
-    pickupWindowEndUtc: '2026-10-24T12:00:00Z',
-    deliveryAddress: 'Công trường Cầu Sông Hàn, Đà Nẵng',
-    deliveryLat: 16.072,
-    deliveryLng: 108.227,
-    deliveryContactName: 'Kỹ sư Trưởng Ban QLDA',
-    deliveryContactPhone: '0912777888',
-    deliveryWindowStartUtc: '2026-10-24T16:00:00Z',
-    deliveryWindowEndUtc: '2026-10-24T19:00:00Z',
-    totalWeightKg: 24000,
-    totalVolumeCbm: 18,
-    freightAmountVnd: 12500000,
-    status: 'PendingDispatch',
-    trackingToken: 'vdbus_trk_a381bc9204de71fa2849e7102bca4819',
-    createdAtUtc: '2026-10-24T07:15:00Z',
-  },
-  {
-    id: 'o3333333-3333-3333-3333-333333333333',
-    orderCode: 'DH-20261023-1102',
-    customerId: 'c3333333-3333-3333-3333-333333333333',
-    customer: {
-      id: 'c3333333-3333-3333-3333-333333333333',
-      name: 'Dệt Kim Viễn Đông',
-      phoneNumber: '0988776655',
-    },
-    pickupAddress: 'KCN Điện Nam - Điện Ngọc, Quảng Nam',
-    pickupLat: 15.932,
-    pickupLng: 108.278,
-    pickupContactName: 'Kho thành phẩm May',
-    pickupContactPhone: '0988112233',
-    pickupWindowStartUtc: '2026-10-23T08:00:00Z',
-    pickupWindowEndUtc: '2026-10-23T10:00:00Z',
-    deliveryAddress: 'Cảng Tiên Sa, Đà Nẵng',
-    deliveryLat: 16.128,
-    deliveryLng: 108.219,
-    deliveryContactName: 'Điều độ Cảng Tiên Sa',
-    deliveryContactPhone: '0988445566',
-    deliveryWindowStartUtc: '2026-10-23T13:00:00Z',
-    deliveryWindowEndUtc: '2026-10-23T15:00:00Z',
-    totalWeightKg: 7200,
-    totalVolumeCbm: 38,
-    freightAmountVnd: 5200000,
-    status: 'Delivered',
-    trackingToken: 'vdbus_trk_78bc3410a92de4f76201bda829c4ef01',
-    podRecord: {
-      id: 'pod-1',
-      receiverName: 'Võ Minh Trí (Thủ kho Tiên Sa)',
-      deliveryTimeUtc: '2026-10-23T14:45:00Z',
-      hashSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-      notes: 'Hàng nguyên đai kiện, đủ 20 kiện carton',
-    },
-    createdAtUtc: '2026-10-23T07:00:00Z',
-  },
-];
-
 const orderStatusMeta: Record<string, { label: string; variant: 'neutral' | 'success' | 'warning' | 'error' | 'info' }> = {
   Draft: { label: 'Nháp', variant: 'neutral' },
   PendingDispatch: { label: 'Chờ điều xe', variant: 'warning' },
   Assigned: { label: 'Đã gán xe', variant: 'info' },
+  DriverAccepted: { label: 'Tài xế đã nhận', variant: 'info' },
+  InTransitToPickup: { label: 'Đang đến kho lấy', variant: 'info' },
+  LoadingCargo: { label: 'Đang bốc hàng', variant: 'info' },
   PickedUp: { label: 'Đã lấy hàng', variant: 'info' },
+  InTransitDelivery: { label: 'Đang giao hàng', variant: 'info' },
   InTransit: { label: 'Đang vận chuyển', variant: 'info' },
   Delivered: { label: 'Đã giao hàng', variant: 'success' },
   PartiallyDelivered: { label: 'Giao một phần', variant: 'warning' },
@@ -209,7 +100,7 @@ const orderStatusMeta: Record<string, { label: string; variant: 'neutral' | 'suc
 export const OrdersPage: React.FC = () => {
   const { formatCurrencyVnd } = useI18n();
   const { addToast } = useToast();
-  const [orders, setOrders] = useState<OrderRecord[]>(fallbackOrders);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -219,7 +110,7 @@ export const OrdersPage: React.FC = () => {
 
   // Create form state
   const [formData, setFormData] = useState({
-    customerId: 'c1111111-1111-1111-1111-111111111111',
+    customerId: 'c1000000-0000-0000-0000-000000000001',
     pickupAddress: '',
     pickupContactName: '',
     pickupContactPhone: '',
@@ -240,11 +131,11 @@ export const OrdersPage: React.FC = () => {
     setIsLoading(true);
     try {
       const res = await apiClient.get<OrderRecord[]>('/orders');
-      if (Array.isArray(res.data) && res.data.length > 0) {
+      if (Array.isArray(res.data)) {
         setOrders(res.data);
       }
     } catch {
-      // Fallback
+      addToast('Không tải được đơn hàng từ máy chủ — đang dùng dữ liệu tạm.', 'warning');
     } finally {
       setIsLoading(false);
     }
@@ -301,21 +192,17 @@ export const OrdersPage: React.FC = () => {
         ...payload,
       };
 
-      try {
-        const res = await apiClient.post<OrderRecord>('/orders', payload);
-        if (res.data?.id) {
-          newOrder.id = res.data.id;
-          newOrder.orderCode = res.data.orderCode;
-        }
-      } catch {
-        // Local state
+      const res = await apiClient.post<OrderRecord>('/orders', payload);
+      if (res.data?.id) {
+        newOrder.id = res.data.id;
+        newOrder.orderCode = res.data.orderCode;
       }
 
       setOrders((prev) => [newOrder, ...prev]);
       setIsCreateModalOpen(false);
-      addToast('Tạo đơn hàng mới thành công. Trạng thái: Nháp.', 'success');
+      addToast('Tạo đơn hàng mới thành công.', 'success');
     } catch {
-      addToast('Có lỗi xảy ra khi tạo đơn hàng.', 'error');
+      addToast('Không tạo được đơn hàng lên máy chủ. Vui lòng kiểm tra kết nối.', 'error');
     }
   };
 
@@ -334,14 +221,7 @@ export const OrdersPage: React.FC = () => {
       }
       addToast(`Đã chuyển đơn hàng sang trạng thái: ${orderStatusMeta[targetStatus]?.label || targetStatus}`, 'success');
     } catch {
-      // Local fallback transition for demo/offline
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: targetStatus } : o))
-      );
-      if (selectedOrder && selectedOrder.id === orderId) {
-        setSelectedOrder((prev) => (prev ? { ...prev, status: targetStatus } : null));
-      }
-      addToast(`Đã chuyển trạng thái (cục bộ): ${orderStatusMeta[targetStatus]?.label || targetStatus}`, 'info');
+      addToast('Không cập nhật được trạng thái đơn hàng trên máy chủ.', 'error');
     }
   };
 

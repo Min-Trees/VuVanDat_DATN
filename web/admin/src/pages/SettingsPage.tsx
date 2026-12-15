@@ -41,6 +41,7 @@ export const SettingsPage: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState('ALL');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingSettingId, setEditingSettingId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState({ key: '', value: '', category: 'General', description: '' });
@@ -84,13 +85,23 @@ export const SettingsPage: React.FC = () => {
     }
     setIsSaving(true);
     try {
-      await settingsService.updateSetting(form.key.trim(), {
-        value: form.value.trim(),
-        category: form.category,
-        description: form.description.trim(),
-      });
+      if (editingSettingId) {
+        await settingsService.updateSetting(editingSettingId, {
+          value: form.value.trim(),
+          category: form.category,
+          description: form.description.trim(),
+        });
+      } else {
+        await settingsService.createSetting({
+          key: form.key.trim(),
+          value: form.value.trim(),
+          category: form.category,
+          description: form.description.trim(),
+        });
+      }
       addToast(t('settings.saved'), 'success');
       setIsModalOpen(false);
+      setEditingSettingId(null);
       setForm({ key: '', value: '', category: 'General', description: '' });
       await fetchSettings();
     } catch (err) {
@@ -100,18 +111,16 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleEdit = async (setting: AppSetting) => {
-    try {
-      await settingsService.updateSetting(setting.id, {
-        value: setting.value,
-        category: setting.category,
-        description: setting.description,
-      });
-      addToast(t('settings.saved'), 'success');
-      await fetchSettings();
-    } catch (err) {
-      addToast(err instanceof Error ? err.message : t('app.error'), 'error');
-    }
+  const handleEdit = (setting: AppSetting) => {
+    setEditingSettingId(setting.id);
+    setForm({
+      key: setting.key,
+      value: setting.value,
+      category: setting.category,
+      description: setting.description,
+    });
+    setFormError(null);
+    setIsModalOpen(true);
   };
 
   const columns: Column<AppSetting>[] = [
@@ -193,7 +202,16 @@ export const SettingsPage: React.FC = () => {
             <Button variant="outline" size="sm" onClick={fetchSettings} disabled={isLoading}>
               <IconRefresh size={14} /> {t('common.refresh')}
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setIsModalOpen(true)}>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setEditingSettingId(null);
+                setForm({ key: '', value: '', category: 'General', description: '' });
+                setFormError(null);
+                setIsModalOpen(true);
+              }}
+            >
               <IconPlus size={14} /> {t('settings.addSetting')}
             </Button>
           </div>
@@ -250,8 +268,11 @@ export const SettingsPage: React.FC = () => {
 
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={t('settings.addSetting')}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingSettingId(null);
+        }}
+        title={editingSettingId ? t('common.edit') : t('settings.addSetting')}
         size="base"
         footer={
           <div className="vdbus-modal-footer">
@@ -269,6 +290,7 @@ export const SettingsPage: React.FC = () => {
           <FormField label={t('settings.key')} required>
             <Input
               value={form.key}
+              disabled={Boolean(editingSettingId)}
               onChange={(e) => setForm({ ...form, key: e.target.value })}
               placeholder="Dispatch.AutoAssign"
             />

@@ -16,6 +16,7 @@ import {
   IconShield,
 } from '@vdbus/design-system';
 import { useAuth } from '../auth/AuthContext';
+import { hasPermission, normalizeRole, TAB_PERMISSIONS, type Permission } from '../auth/rbac';
 import { useI18n } from '../i18n/i18nContext';
 import './Layout.scss';
 
@@ -41,11 +42,29 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
   const [searchQuery, setSearchQuery] = useState('');
   const { user, logout } = useAuth();
   const { locale, setLocale, t } = useI18n();
+  const userRole = normalizeRole(user?.role);
+
+  const ROLE_DISPLAY_VI: Record<string, string> = {
+    Admin: 'Quản trị viên Hệ thống',
+    Dispatcher: 'Điều phối viên Vận tải',
+    FleetManager: 'Quản lý Đội xe & Tài sản',
+    Accountant: 'Kế toán Vận tải',
+    Driver: 'Tài xế',
+    Shipper: 'Chủ hàng',
+  };
+
+  React.useEffect(() => {
+    const saved = localStorage.getItem('vdbus_theme');
+    if (saved === 'dark' || saved === 'light') {
+      document.documentElement.setAttribute('data-theme', saved);
+    }
+  }, []);
 
   const toggleTheme = () => {
     const currentTheme = document.documentElement.getAttribute('data-theme');
     const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', newTheme);
+    localStorage.setItem('vdbus_theme', newTheme);
   };
 
   // 10 Phân nhóm nghiệp vụ chuẩn Enterprise SaaS TMS
@@ -156,7 +175,16 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
         </div>
 
         <nav className="vdbus-sidebar__nav" aria-label="Menu điều hướng chính">
-          {navGroups.map((group, groupIdx) => (
+          {navGroups
+            .map((group) => ({
+              ...group,
+              items: group.items.filter((item) => {
+                const requiredPerm: Permission | undefined = TAB_PERMISSIONS[item.id];
+                return !requiredPerm || hasPermission(user?.role, requiredPerm);
+              }),
+            }))
+            .filter((group) => group.items.length > 0)
+            .map((group, groupIdx) => (
             <div key={groupIdx} className="vdbus-sidebar__group">
               {!isCollapsed && (
                 <div className="vdbus-sidebar__group-title">{group.groupName}</div>
@@ -268,11 +296,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
             {/* Hồ sơ Người dùng */}
             <div className="vdbus-header__user">
               <div className="vdbus-header__avatar">
-                {(user?.fullName || 'Điều vận viên').charAt(0)}
+                {(user?.fullName || 'U').charAt(0)}
               </div>
               <div className="vdbus-header__user-info">
-                <span className="vdbus-header__username">{user?.fullName || 'Vũ Văn Đạt'}</span>
-                <span className="vdbus-header__role">Giám đốc Điều vận TMS</span>
+                <span className="vdbus-header__username">{user?.fullName || 'Người dùng VDBus'}</span>
+                <span className="vdbus-header__role">{ROLE_DISPLAY_VI[userRole] || userRole}</span>
               </div>
             </div>
 

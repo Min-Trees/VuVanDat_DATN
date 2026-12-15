@@ -60,11 +60,11 @@ public class RealEInvoiceProvider : IEInvoiceProvider
 {
     public Task<EInvoiceResultDto> IssueEInvoiceAsync(IssueEInvoiceRequestDto request, CancellationToken ct = default)
     {
-        throw new NotImplementedException("Tích hợp API phát hành hóa đơn điện tử chính thức (VNPT / Viettel / MISA) cần cấu hình Token USB hoặc HSM của doanh nghiệp.");
+        throw new InvalidOperationException("Tích hợp API phát hành hóa đơn điện tử chính thức (VNPT / Viettel / MISA) cần cấu hình Token USB/HSM hoặc bật Providers:EInvoice:UseMock=true.");
     }
 
     public Task<EInvoiceResultDto?> GetEInvoiceByLookupCodeAsync(string lookupCode, CancellationToken ct = default)
     {
-        throw new NotImplementedException("Tra cứu trực tiếp qua Cổng thông tin Tổng cục Thuế yêu cầu chứng thư số hợp lệ.");
+        throw new InvalidOperationException("Tra cứu trực tiếp qua Cổng thông tin Tổng cục Thuế yêu cầu chứng thư số hợp lệ hoặc bật Providers:EInvoice:UseMock=true.");
     }
 }

@@ -1,0 +1,164 @@
+﻿# =============================================================================
+# VDBUS LOGISTICS - SCRIPT CHAY NHANH HE THONG + SEED DATABASE
+# =============================================================================
+# Cach dung:
+#   powershell -ExecutionPolicy Bypass -File scripts\run-all.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\run-all.ps1 -Fresh   # xoa sach roi seed lai
+#   powershell -ExecutionPolicy Bypass -File scripts\run-all.ps1 -NoSeed  # chi khoi dong dich vu
+#
+# Mac dinh: khoi dong PostgreSQL, Backend (5000), Web Admin (3000),
+#           Web Shipper (3001), Emulator Pixel_5 + Flutter driver app,
+#           va seed database (idempotent, co the chay lai nhieu lan).
+# =============================================================================
+
+[CmdletBinding()]
+param(
+    [switch]$Fresh,      # TRUNCATE toan bo bang truoc khi seed (can xac nhan)
+    [switch]$NoSeed,     # Bo qua buoc seed database
+    [switch]$NoMobile,   # Bo qua emulator + Flutter app
+    [switch]$Restart,    # Stop process/service cu trước khi start lai
+    [string]$DbPassword = 'vdbus_secret_password_change_in_prod'
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent $PSScriptRoot
+$Logs = Join-Path $Root 'logs'
+if (-not (Test-Path $Logs)) { New-Item -ItemType Directory -Path $Logs -Force | Out-Null }
+
+function Write-Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
+function Write-Ok($msg)   { Write-Host "    [OK] $msg" -ForegroundColor Green }
+function Write-Warn2($msg){ Write-Host "    [WARN] $msg" -ForegroundColor Yellow }
+
+function Test-Port($port) {
+    try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', $port); $c.Close(); return $true }
+    catch { return $false }
+}
+
+function Wait-Port($port, $timeoutSec, $label) {
+    for ($i = 0; $i -lt $timeoutSec; $i++) {
+        if (Test-Port $port) { Write-Ok "$label san sang (port $port, ${i}s)"; return $true }
+        Start-Sleep -Seconds 1
+    }
+    Write-Warn2 "$label khong len sau $timeoutSec s (port $port)"
+    return $false
+}
+
+function Start-Background($filePath, $argsText, $workDir, $logName) {
+    $out = Join-Path $Logs "$logName.out.log"
+    $err = Join-Path $Logs "$logName.err.log"
+    $exe = $filePath
+    if ($filePath -eq 'npm') {
+        $exe = 'C:\Program Files\nodejs\node.exe'
+        $viteJs = Join-Path $Root 'node_modules\vite\bin\vite.js'
+        # argsText da la mang: [port, configPath]
+        $arguments = @($viteJs, '--host', '--port', $argsText[0], '--config', $argsText[1])
+    } elseif ($filePath -eq 'flutter') {
+        $exe = 'D:\Application\flutter_windows_3.35.5-stable\flutter\bin\cache\dart-sdk\bin\dart.exe'
+        $tool = 'D:\Application\flutter_windows_3.35.5-stable\flutter\packages\flutter_tools\bin\flutter_tools.dart'
+        $arguments = @($tool, 'run', '-d', 'emulator-5554', '--no-hot')
+    } else { $arguments = @($argsText) }
+    $p = Start-Process -FilePath $exe -ArgumentList $arguments `
+        -WorkingDirectory $workDir -WindowStyle Hidden `
+        -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+    Write-Ok "$logName started (PID $($p.Id))"
+    return $p
+}
+
+# ------------------------------------------------------------------ 1. DB
+Write-Step '1/5 Khoi dong PostgreSQL'
+$pgSvc = Get-Service -Name 'postgresql-x64-*' -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $pgSvc) { throw 'Khong tim thay service PostgreSQL' }
+if ($pgSvc.Status -ne 'Running') { Start-Service $pgSvc.Name; Write-Ok "Started $($pgSvc.Name)" }
+else { Write-Ok "PostgreSQL da chay ($($pgSvc.Name))" }
+Wait-Port 5432 20 'PostgreSQL' | Out-Null
+
+# ------------------------------------------------------------------ 2. SEED
+if (-not $NoSeed) {
+    Write-Step '2/5 Seed database'
+    $psql = @(
+        'C:\Program Files\PostgreSQL\17\bin\psql.exe',
+        'C:\Program Files\PostgreSQL\16\bin\psql.exe',
+        'C:\Program Files\PostgreSQL\15\bin\psql.exe'
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $psql) { throw 'Khong tim thay psql.exe' }
+
+    $env:PGPASSWORD = $DbPassword
+    $dbArgs = @('-h','localhost','-p','5432','-U','vdbus_admin','-d','vdbus_logistics')
+
+    if ($Fresh) {
+        Write-Warn2 'Fresh: dang xoa toan bo du lieu (TRUNCATE 104 bang)...'
+        & $psql @dbArgs -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot 'reset-all-data.sql') 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'TRUNCATE that bai' }
+        Write-Ok 'Da xoa sach du lieu'
+    }
+
+    # Thu tu seed: master -> incidents -> business-real (deu idempotent).
+    $seedFiles = @('seed-master-data.sql', 'seed-incidents.sql', 'seed-business-real.sql')
+    foreach ($f in $seedFiles) {
+        $path = Join-Path $PSScriptRoot $f
+        if (-not (Test-Path $path)) { Write-Warn2 "Thieu $f - bo qua"; continue }
+        Write-Host "    -> $f" -ForegroundColor White
+        $result = & $psql @dbArgs -v ON_ERROR_STOP=1 -f $path 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warn2 "$f loi: $($result | Select-Object -Last 3)"
+            if (-not $Fresh) { Write-Warn2 'van tiep tuc (du lieu cu van dung)' }
+            else { throw "Seed that bai: $f" }
+        } else { Write-Ok "$f thanh cong" }
+    }
+
+    $counts = & $psql @dbArgs -At -c 'SELECT count(*) FROM pg_stat_user_tables WHERE n_live_tup > 0' 2>&1
+    Write-Ok "Bang co du lieu: $counts / 104"
+}
+
+# ------------------------------------------------------------------ 3. BACKEND
+Write-Step '3/5 Khoi dong Backend API (port 5000)'
+if ($Restart -and (Test-Port 5000)) {
+    Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue |
+        ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+}
+if (-not (Test-Port 5000)) {
+    Start-Background 'dotnet' 'run --no-launch-profile --urls http://localhost:5000' `
+        (Join-Path $Root 'backend\src\VDBus.Api') 'backend'
+    Wait-Port 5000 60 'Backend API' | Out-Null
+} else { Write-Ok 'Backend da chay san' }
+
+# ------------------------------------------------------------------ 4. WEB
+Write-Step '4/5 Khoi dong Web Admin (3000) + Web Shipper (3001)'
+foreach ($app in @(@{Port=3000; Dir='web\admin'; Name='web-admin'}, @{Port=3001; Dir='web\shipper'; Name='web-shipper'})) {
+    if (Test-Port $app.Port) { Write-Ok "$($app.Name) da chay san"; continue }
+    Start-Background 'npm' @($app.Port, (Join-Path $Root "$($app.Dir)\vite.config.ts")) `
+        (Join-Path $Root $app.Dir) $app.Name
+    Wait-Port $app.Port 45 $app.Name | Out-Null
+}
+
+# ------------------------------------------------------------------ 5. MOBILE
+if (-not $NoMobile) {
+    Write-Step '5/5 Khoi dong Emulator + Flutter driver app'
+    $adb = 'C:\Users\npmin\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+    $emulatorExe = 'C:\Users\npmin\AppData\Local\Android\Sdk\emulator\emulator.exe'
+    if ((Test-Path $adb) -and (& $adb devices 2>&1 | Select-String 'emulator-\d+\s+device')) {
+        Write-Ok 'Emulator da chay (emulator-5554)'
+    } elseif (Test-Path $emulatorExe) {
+        Write-Host '    -> Khoi dong AVD Pixel_5...' -ForegroundColor White
+        Start-Background $emulatorExe '-avd Pixel_5' (Split-Path $emulatorExe) 'emulator'
+        for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep -Seconds 2
+            if (& $adb devices 2>&1 | Select-String 'emulator-\d+\s+device') { Write-Ok "Emulator ready (${i}x2s)"; break }
+        }
+    } else { Write-Warn2 'Khong tim thay adb/emulator - bo qua mobile' }
+
+    if (Test-Port 5000) {
+        Start-Background 'flutter' 'run -d emulator-5554 --no-hot' `
+            (Join-Path $Root 'mobile') 'flutter'
+        Write-Ok 'Flutter app dang build/cai dat (xem logs\flutter.out.log)'
+    } else { Write-Warn2 'Backend chua san sang - khong launch Flutter' }
+}
+
+Write-Host "`n=============================================================================" -ForegroundColor Green
+Write-Host ' HE THONG DA KHOI DONG' -ForegroundColor Green
+Write-Host '   Backend API : http://localhost:5000' -ForegroundColor White
+Write-Host '   Web Admin   : http://localhost:3000' -ForegroundColor White
+Write-Host '   Web Shipper : http://localhost:3001' -ForegroundColor White
+Write-Host '   Logs        : logs\' -ForegroundColor White
+Write-Host '=============================================================================' -ForegroundColor Green

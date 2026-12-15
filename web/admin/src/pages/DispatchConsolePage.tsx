@@ -35,6 +35,10 @@ interface PendingOrderItem {
   pickupWindow: string;
   deliveryWindow: string;
   freightAmountVnd: number;
+  pickupLat: number;
+  pickupLng: number;
+  deliveryLat: number;
+  deliveryLng: number;
 }
 
 /**
@@ -119,6 +123,10 @@ export const DispatchConsolePage: React.FC = () => {
             pickupWindow: formatWindow(o.pickupAtUtc),
             deliveryWindow: formatWindow(o.deliveryAtUtc),
             freightAmountVnd: (rawOrder as any).freightAmountVnd ?? 0,
+            pickupLat: (rawOrder as any).pickupLat ?? 16.0752,
+            pickupLng: (rawOrder as any).pickupLng ?? 108.1524,
+            deliveryLat: (rawOrder as any).deliveryLat ?? 16.064,
+            deliveryLng: (rawOrder as any).deliveryLng ?? 108.2045,
           };
         });
 
@@ -342,22 +350,25 @@ export const DispatchConsolePage: React.FC = () => {
                   isSimulated={false}
                 >
                   <VDBusMap
-                    center={[16.074, 108.182]}
-                    zoom={12}
+                    center={[
+                      (selectedOrder.pickupLat + selectedOrder.deliveryLat) / 2,
+                      (selectedOrder.pickupLng + selectedOrder.deliveryLng) / 2,
+                    ]}
+                    zoom={10}
                     height={260}
                     markers={[
                       {
                         id: 'pickup',
-                        lat: 16.074,
-                        lng: 108.153,
+                        lat: selectedOrder.pickupLat,
+                        lng: selectedOrder.pickupLng,
                         title: t('orders.pickup'),
                         subtitle: selectedOrder.pickupAddress,
                         status: 'Pickup',
                       },
                       {
                         id: 'delivery',
-                        lat: 16.068,
-                        lng: 108.212,
+                        lat: selectedOrder.deliveryLat,
+                        lng: selectedOrder.deliveryLng,
                         title: t('orders.delivery'),
                         subtitle: selectedOrder.deliveryAddress,
                         status: 'Delivery',
@@ -367,10 +378,8 @@ export const DispatchConsolePage: React.FC = () => {
                       {
                         id: 'route',
                         points: [
-                          [16.074, 108.153],
-                          [16.075, 108.17],
-                          [16.065, 108.19],
-                          [16.068, 108.212],
+                          [selectedOrder.pickupLat, selectedOrder.pickupLng],
+                          [selectedOrder.deliveryLat, selectedOrder.deliveryLng],
                         ],
                         color: 'var(--vdbus-color-primary)',
                         weight: 4,

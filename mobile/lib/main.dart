@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'core/sync/sync_queue.dart';
 import 'core/theme/theme.dart';
+import 'core/theme/theme_controller.dart';
 import 'screens/driver_main_screen.dart';
 
 void main() {
@@ -30,6 +32,7 @@ class VDBusDriverApp extends StatefulWidget {
 
 class _VDBusDriverAppState extends State<VDBusDriverApp> {
   late Future<String?> _screen;
+  final ThemeController _themeController = ThemeController();
 
   @override
   void initState() {
@@ -37,22 +40,38 @@ class _VDBusDriverAppState extends State<VDBusDriverApp> {
     _screen = widget.debugInitialScreen != null
         ? Future.value(widget.debugInitialScreen)
         : readInitialScreen();
+
+    // Nap che do sang/toi da luu va khoi tao hang doi dong bo offline.
+    _themeController.load();
+    SyncQueueService().init();
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'VDBus Driver',
-      theme: VDBusTheme.lightTheme,
-      debugShowCheckedModeBanner: false,
-      home: widget.home ??
-          FutureBuilder<String?>(
-            future: _screen,
-            builder: (context, snapshot) {
-              final screen = snapshot.data;
-              return DriverMainScreen(debugInitialScreen: screen);
-            },
-          ),
+    return AnimatedBuilder(
+      animation: _themeController,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'VDBus Driver',
+          theme: VDBusTheme.lightTheme,
+          darkTheme: VDBusTheme.darkTheme,
+          themeMode: _themeController.themeMode,
+          debugShowCheckedModeBanner: false,
+          home: widget.home ??
+              FutureBuilder<String?>(
+                future: _screen,
+                builder: (context, snapshot) {
+                  final screen = snapshot.data;
+                  return DriverMainScreen(debugInitialScreen: screen);
+                },
+              ),
+        );
+      },
     );
   }
 }

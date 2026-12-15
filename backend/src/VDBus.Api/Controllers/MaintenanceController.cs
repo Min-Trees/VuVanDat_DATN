@@ -105,7 +105,7 @@ public class MaintenanceController : ControllerBase
             GarageName = req.GarageName,
             PartsReplaced = req.PartsReplaced,
             Status = "Scheduled",
-            IsSimulated = true
+            IsSimulated = false
         };
 
         _context.MaintenanceOrders.Add(order);
@@ -175,7 +175,7 @@ public class MaintenanceController : ControllerBase
             AlertBeforeDays = req.AlertBeforeDays,
             FileScanUrl = req.FileScanUrl,
             Notes = req.Notes,
-            IsSimulated = true
+            IsSimulated = false
         };
 
         _context.VehicleDocuments.Add(doc);

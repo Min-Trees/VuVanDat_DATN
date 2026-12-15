@@ -74,11 +74,12 @@ public static class SchemaBootstrapper
             {
                 tenant = new Tenant
                 {
-                    Name = "Công ty TNHH Vận Tải VDBus",
-                    Code = "VDBUS",
-                    TaxCode = "0312345678",
+                    Id = Guid.Parse("a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0"),
+                    Name = "Công ty CP Logistics VDBus Đà Nẵng",
+                    Code = "VDBUS-DAD",
+                    TaxCode = "0402198822",
                     ContactEmail = DemoAdminEmail,
-                    ContactPhone = "0900000001",
+                    ContactPhone = "0905189240",
                 };
                 db.Tenants.Add(tenant);
                 await db.SaveChangesAsync(ct);

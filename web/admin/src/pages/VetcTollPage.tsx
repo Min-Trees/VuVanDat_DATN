@@ -190,7 +190,7 @@ export const VetcTollPage: React.FC = () => {
       header: t('common.simulatedData'),
       width: 160,
       render: (val: boolean) =>
-        val ? <MockDataBadge /> : <Badge variant="success">{t('common.status')}</Badge>,
+        val ? <MockDataBadge /> : <Badge variant="success">Dữ liệu thật</Badge>,
     },
   ];
 

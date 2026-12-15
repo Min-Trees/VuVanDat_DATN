@@ -1,14 +1,22 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import '../core/sync/sync_queue.dart';
 import '../core/theme/theme.dart';
+import '../core/theme/theme_controller.dart';
 import '../models/trip_model.dart';
+import 'package:geolocator/geolocator.dart';
+
 import '../services/api_service.dart';
+import '../services/location_service.dart';
 import '../widgets/driver_osm_map.dart';
 import 'cockpit_screen.dart';
 import 'document_wallet_screen.dart';
 import 'epod_screen.dart';
 import 'fuel_entry_screen.dart';
 import 'login_screen.dart';
+import 'pre_trip_checklist_screen.dart';
 import 'trip_offer_screen.dart';
 import 'truck_navigation_screen.dart';
 
@@ -25,19 +33,317 @@ class DriverMainScreen extends StatefulWidget {
 
 class _DriverMainScreenState extends State<DriverMainScreen> {
   int _currentIndex = 0;
-  final String _driverName = 'Nguyễn Văn Tuấn';
+  String _driverName = 'Nguyễn Văn Tuấn';
   String _vehiclePlate = '43C-189.24';
   final String _vehicleModel = 'Hino 500 FG8JJ7A (8.5 tấn)';
 
   late DriverTrip _trip;
   bool _preTripInspected = true;
 
+  /// Id phương tiện / tài xế lấy từ phiên đăng nhập (dùng cho API).
+  String? _vehicleId;
+  String? _driverId;
+
+  /// Live telemetry của phương tiện (nhiệt độ thùng, áp suất lốp, vận tốc).
+  Map<String, dynamic>? _telemetry;
+
+  /// Trạng thái giờ lái (HOS) của tài xế.
+  Map<String, dynamic>? _hosStatus;
+
+  /// Lịch sử phí đường bộ VETC / ePass.
+  List<Map<String, dynamic>> _tolls = const [];
+
+  /// Cảnh báo lệnh dừng xe / neo bãi (`GET /geofences/detention-records`).
+  List<Map<String, dynamic>> _detentions = const [];
+
+  /// Quy định cấm tải & giao thông (`GET /regulations`).
+  List<Map<String, dynamic>> _regulations = const [];
+
+  /// Trạng thái check-in / check-out ca làm việc hôm nay.
+  String? _activeAttendanceId;
+  bool _attendanceLoading = false;
+
+  /// Thông số checklist Pre-Trip thật từ backend (nếu có).
+  double? _checklistPercent;
+  int? _checklistPassed;
+  int? _checklistTotal;
+
+  /// Controller chủ đề sáng/tối (đồng bộ với `VDBusDriverApp`).
+  final ThemeController _themeController = ThemeController();
+
+  /// Số hàng đang chờ đồng bộ và bị lỗi (offline queue).
+  int _pendingSyncCount = 0;
+  int _failedSyncCount = 0;
+  Timer? _liveRefreshTimer;
+
+  /// GPS thật: stream vị trí thiết bị + throttle lần gửi telemetry gần nhất.
+  StreamSubscription<Position>? _gpsSubscription;
+  Timer? _gpsRetryTimer;
+  DateTime? _lastGpsPushAt;
+
   @override
   void initState() {
     super.initState();
     _setupDefaultTrip();
     _fetchActiveTrip();
+    _loadSessionIds();
     _applyDebugInitialScreen();
+    _themeController.load();
+    _watchSyncQueue();
+  }
+
+  /// Nạp id tài xế / phương tiện đã lưu từ phiên đăng nhập.
+  Future<void> _loadSessionIds() async {
+    var driverId = await ApiService.getDriverId();
+    var vehicleId = await ApiService.getVehicleId();
+
+    // Demo mode: app co the duoc mo thang vao man hinh tai xe (intent screen)
+    // ma khong co phien dang nhap. Tu dong dang nhap tai xe mac dinh de co
+    // token + vehicleId, nếu không GPS realtime se khong the ingest len TMS.
+    if (await ApiService.getToken() == null) {
+      await ApiService.login('driver.tuan@vdbus.vn', 'AdminPassword123!');
+      driverId = await ApiService.getDriverId();
+      vehicleId = await ApiService.getVehicleId();
+    }
+
+    // Fallback: phiên đăng nhập cũ chưa resolve vehicleId -> bổ sung ngay,
+    // nếu không GPS realtime sẽ không có vehicleId để ingest.
+    if (vehicleId == null || vehicleId.isEmpty) {
+      await ApiService.resolveDriverVehicle(driverId);
+      driverId = await ApiService.getDriverId();
+      vehicleId = await ApiService.getVehicleId();
+    }
+    final driverName = await ApiService.getDriverName();
+    final plate = await ApiService.getVehicleLicensePlate();
+    if (!mounted) return;
+    setState(() {
+      _driverId = driverId;
+      _vehicleId = vehicleId;
+      if (driverName != null && driverName.isNotEmpty) {
+        _driverName = driverName;
+      }
+      if (plate != null && plate.isNotEmpty) {
+        _vehiclePlate = plate;
+      }
+    });
+    if (_vehicleId != null && _vehicleId!.isNotEmpty) {
+      _liveRefreshTimer?.cancel();
+      _liveRefreshTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+        if (mounted) {
+          _loadLiveData();
+        }
+      });
+      unawaited(_startRealtimeGps());
+    }
+    await _loadLiveData();
+  }
+
+  /// Tải dữ liệu live: telemetry phương tiện, trạng thái HOS, phí đường bộ,
+  /// checklist PreTrip, chấm công ca làm, lệnh dừng xe và quy định cấm tải.
+  Future<void> _loadLiveData() async {
+    final results = await Future.wait([
+      ApiService.getVehicleLiveTelemetry(),
+      ApiService.getDriverHosStatus(),
+      ApiService.getTollTransactions(),
+      ApiService.getVehicleChecklists(checklistType: 'PreTrip'),
+      ApiService.getDriverAttendance(),
+      ApiService.getDetentionRecords(),
+      ApiService.getRegulations(),
+    ]);
+
+    if (!mounted) return;
+    final checklists = results[3] as List<Map<String, dynamic>>;
+    final attendanceList = results[4] as List<Map<String, dynamic>>;
+    final detentions = results[5] as List<Map<String, dynamic>>;
+    final regulations = results[6] as List<Map<String, dynamic>>;
+
+    String? openAttendanceId;
+    for (final rec in attendanceList) {
+      if (rec['checkInAtUtc'] != null && rec['checkOutAtUtc'] == null) {
+        openAttendanceId = rec['id']?.toString();
+        break;
+      }
+    }
+
+    setState(() {
+      _telemetry = results[0] as Map<String, dynamic>?;
+      _hosStatus = results[1] as Map<String, dynamic>?;
+      _tolls = results[2] as List<Map<String, dynamic>>;
+      _detentions = detentions;
+      _regulations = regulations;
+      _activeAttendanceId = openAttendanceId;
+
+      if (checklists.isNotEmpty) {
+        final latest = checklists.first;
+        final total = (latest['totalItems'] as num?)?.toInt() ?? 0;
+        final passed = (latest['passedItems'] as num?)?.toInt() ?? 0;
+        final pct = (latest['completionPercent'] as num?)?.toDouble() ?? 0;
+        final st = latest['status']?.toString() ?? '';
+        _checklistTotal = total;
+        _checklistPassed = passed;
+        _checklistPercent = pct;
+        _preTripInspected =
+            st == 'Passed' ||
+            st == 'Completed' ||
+            st == '3' ||
+            (total > 0 && passed == total);
+      }
+    });
+  }
+
+  /// Khởi động GPS thật và đẩy telemetry định kỳ lên TMS (admin thấy vị trí realtime).
+  /// Không có quyền/GPS lỗi -> giữ nguyên hành vi mô phỏng, không chặn app.
+  Future<void> _startRealtimeGps() async {
+    final location = LocationService();
+    final started = await location.startListening();
+    if (!started) {
+      // Quyen GPS co the duoc cap sau khi app da chay (vd: cap qua ADB).
+      // Van thu lay mot lan va hen lai de khong mat luong realtime.
+      final current = await location.getCurrentPosition();
+      if (current != null && mounted) unawaited(_pushRealtimeTelemetry(current));
+      _gpsRetryTimer?.cancel();
+      _gpsRetryTimer = Timer.periodic(const Duration(seconds: 10), (timer) async {
+        if (!mounted) return timer.cancel();
+        if (await location.startListening()) {
+          timer.cancel();
+          _gpsSubscription ??= location.positionStream.listen(_onGpsPosition);
+        }
+      });
+      return;
+    }
+    // Gui ngay vi tri hien co de admin thay xe som nhat.
+    final current = location.lastPosition ?? await location.getCurrentPosition();
+    if (current != null && mounted) {
+      unawaited(_pushRealtimeTelemetry(current));
+    }
+    _gpsSubscription ??= location.positionStream.listen(_onGpsPosition);
+  }
+
+  void _onGpsPosition(Position position) {
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (!LocationService.shouldPush(_lastGpsPushAt, now)) return;
+    unawaited(_pushRealtimeTelemetry(position));
+  }
+
+  Future<void> _pushRealtimeTelemetry(Position position) async {
+    final vehicleId = _vehicleId ?? await ApiService.getVehicleId();
+    if (vehicleId == null || vehicleId.isEmpty || !mounted) return;
+    final base = LocationService.toTelemetryPayload(
+      position,
+      recordedAtUtc: DateTime.now().toUtc(),
+    );
+    if (base == null) return;
+    _lastGpsPushAt = DateTime.now();
+    final payload = {'vehicleId': vehicleId, ...base};
+    final result = await ApiService.ingestTelemetry(payload);
+    if (!result.isSuccess && result.statusCode == null && mounted) {
+      await SyncQueueService().enqueue(
+        actionType: SyncAction.ingestTelemetry,
+        payload: payload,
+      );
+    }
+  }
+
+  /// Theo dõi hàng đợi đồng bộ để hiển thị badge trên thanh trên cùng.
+  void _watchSyncQueue() {
+    SyncQueueService().addListener(_onSyncQueueChanged);
+    _onSyncQueueChanged();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Getters từ dữ liệu live (backend)
+  // ---------------------------------------------------------------------------
+
+  /// Vận tốc hiện tại (km/h) từ telemetry.
+  double get _liveSpeedKmh {
+    final value = _telemetry?['speedKmh'];
+    return value is num ? value.toDouble() : 0;
+  }
+
+  /// Tọa độ GPS trực tiếp mới nhất của xe (hoặc mặc định Đà Nẵng).
+  double get _liveLat {
+    final value = _telemetry?['latitude'];
+    return value is num ? value.toDouble() : 16.0712;
+  }
+
+  double get _liveLng {
+    final value = _telemetry?['longitude'];
+    return value is num ? value.toDouble() : 108.1754;
+  }
+
+  double get _liveHeading {
+    final value = _telemetry?['headingDegrees'];
+    return value is num ? value.toDouble() : 120.0;
+  }
+
+  /// Nhiệt độ thùng hàng (°C) từ telemetry.
+  double? get _cargoTempC {
+    final value = _telemetry?['temperatureCelsius'];
+    return value is num ? value.toDouble() : null;
+  }
+
+  /// Số phút giờ lái liên tục còn lại (HOS).
+  int get _remainingDriveMinutes {
+    final value = _hosStatus?['remainingContinuousMinutes'];
+    if (value is num) return value.toInt();
+    final daily = _hosStatus?['remainingDailyMinutes'];
+    if (daily is num) return daily.toInt();
+    return 0;
+  }
+
+  /// Danh sách áp suất lốp từ telemetry.
+  List<Map<String, dynamic>> get _tirePressures {
+    final raw = _telemetry?['tirePressures'];
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    }
+    return const [];
+  }
+
+  /// Số lốp đang bị cảnh báo (áp suất thấp / nhiệt độ cao).
+  int get _tireAlertCount => _tirePressures.where((t) {
+    final psi = t['pressurePsi'];
+    final temp = t['temperatureCelsius'];
+    final lowPsi = psi is num && psi < 100;
+    final hot = temp is num && temp > 70;
+    return lowPsi || hot;
+  }).length;
+
+  /// Chuỗi tóm tắt trạng thái TPMS, ví dụ "6 / 6 LỐP ĐẠT".
+  String get _tireSummary {
+    final total = _tirePressures.length;
+    if (total == 0) return '—';
+    return '${total - _tireAlertCount} / $total LỐP ĐẠT';
+  }
+
+  /// Khoảng áp suất lốp, ví dụ "112 - 116 PSI".
+  String get _tirePressureRange {
+    final values = _tirePressures
+        .map((t) => t['pressurePsi'])
+        .whereType<num>()
+        .map((v) => v.toDouble())
+        .toList();
+    if (values.isEmpty) return '—';
+    values.sort();
+    return '${values.first.round()} - ${values.last.round()} PSI';
+  }
+
+  void _onSyncQueueChanged() {
+    if (!mounted) return;
+    setState(() {
+      _pendingSyncCount = SyncQueueService().pendingCount;
+      _failedSyncCount = SyncQueueService().failedCount;
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveRefreshTimer?.cancel();
+    _gpsSubscription?.cancel();
+    _gpsRetryTimer?.cancel();
+    SyncQueueService().removeListener(_onSyncQueueChanged);
+    super.dispose();
   }
 
   /// Mo truc tiep man hinh theo `debugInitialScreen` (chi dung cho kiem thu).
@@ -79,6 +385,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
               builder: (_) => FuelEntryScreen(
                 vehiclePlate: _vehiclePlate,
                 driverName: _driverName,
+                vehicleId: _vehicleId,
+                driverId: _driverId,
               ),
             ),
           );
@@ -89,6 +397,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
               builder: (_) => CockpitScreen(
                 vehiclePlate: _vehiclePlate,
                 driverName: _driverName,
+                vehicleId: _vehicleId,
+                driverId: _driverId,
               ),
             ),
           );
@@ -121,7 +431,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
         TripStop(
           order: 2,
           type: 'Delivery',
-          address: 'Tổng kho Co.opmart Đà Nẵng, 478 Điện Biên Phủ, Thanh Khê, Đà Nẵng',
+          address:
+              'Tổng kho Co.opmart Đà Nẵng, 478 Điện Biên Phủ, Thanh Khê, Đà Nẵng',
           contactName: 'Trần Đình Long (Bộ phận giao nhận)',
           contactPhone: '0905333444',
           scheduledTime: DateTime.now().add(const Duration(hours: 3)),
@@ -134,8 +445,20 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     try {
       final apiData = await ApiService.getActiveTrip();
       if (apiData != null && mounted) {
+        final tripId = apiData['id']?.toString();
         final tripCode = apiData['tripCode'] as String? ?? 'CH-2026-0881';
-        final plate = apiData['vehiclePlate'] as String? ?? '43C-189.24';
+        final orders = apiData['orders'];
+        final firstOrder =
+            orders is List && orders.isNotEmpty && orders.first is Map
+            ? orders.first as Map
+            : null;
+        final orderId = firstOrder?['id']?.toString();
+        final orderCode = firstOrder?['orderCode']?.toString();
+        final vehicle = apiData['vehicle'];
+        final plate =
+            (vehicle is Map ? vehicle['licensePlate']?.toString() : null) ??
+            apiData['licensePlate'] as String? ??
+            '43C-189.24';
         final status = apiData['status'] as int? ?? 1;
 
         TripStep step = TripStep.scheduled;
@@ -151,16 +474,112 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           step = TripStep.atPickup;
         }
 
+        final stops = _parseStops(apiData['stops']);
+
         setState(() {
           _vehiclePlate = plate;
           _trip = _trip.copyWith(
+            id: tripId,
             tripCode: tripCode,
+            orderId: orderId,
+            orderCode: orderCode,
             vehiclePlate: plate,
             currentStep: step,
+            stops: stops.isNotEmpty ? stops : null,
+            isSimulated: false,
           );
         });
       }
     } catch (_) {}
+  }
+
+  /// Chuyen danh sach `stops` tu backend thanh model `TripStop`.
+  List<TripStop> _parseStops(dynamic raw) {
+    if (raw is! List) return const [];
+
+    final result = <TripStop>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final scheduled =
+          DateTime.tryParse(item['scheduledArrivalUtc']?.toString() ?? '') ??
+          DateTime.now();
+
+      result.add(
+        TripStop(
+          id: item['id']?.toString() ?? '',
+          order: (item['stopOrder'] as num?)?.toInt() ?? (result.length + 1),
+          type: item['stopType']?.toString() ?? 'Delivery',
+          address: item['address']?.toString() ?? '',
+          contactName: item['contactPerson']?.toString() ?? '',
+          contactPhone: item['contactPhone']?.toString() ?? '',
+          scheduledTime: scheduled,
+          isCompleted: item['status']?.toString() == 'Completed',
+          latitude: (item['latitude'] as num?)?.toDouble(),
+          longitude: (item['longitude'] as num?)?.toDouble(),
+        ),
+      );
+    }
+    return result;
+  }
+
+  /// Đồng bộ thời điểm đến điểm dừng với backend (`PUT /operations/stops/{id}/arrival`).
+  Future<void> _syncStopArrival(TripStop? stop) async {
+    if (stop == null || stop.id.isEmpty) return;
+    final res = await ApiService.arrivedAtStop(stop.id);
+    if (!res.isSuccess && res.statusCode == null) {
+      await SyncQueueService().enqueue(
+        actionType: SyncAction.arrivedAtStop,
+        payload: {
+          'stopId': stop.id,
+          'arrivalUtc': DateTime.now().toUtc().toIso8601String(),
+        },
+      );
+    }
+  }
+
+  /// Ghi nhật ký tiến trình chuyến (`POST /operations/trip-history`).
+  Future<void> _recordHistory(int historyStatus, String desc) async {
+    if (_trip.id.isEmpty) return;
+    final payload = {
+      'tripId': _trip.id,
+      'status': historyStatus,
+      'occurredAtUtc': DateTime.now().toUtc().toIso8601String(),
+      'speedKph': _liveSpeedKmh.round(),
+      'description': desc,
+      'performedByUserId': _driverId ?? '',
+    };
+    final res = await ApiService.addTripHistory(payload);
+    if (!res.isSuccess && res.statusCode == null) {
+      await SyncQueueService().enqueue(
+        actionType: SyncAction.addTripHistory,
+        payload: payload,
+      );
+    }
+  }
+
+  TripStop? _findStopByType(String typeHint) {
+    for (final s in _trip.stops) {
+      if (s.type.toUpperCase().contains(typeHint.toUpperCase())) return s;
+    }
+    return _trip.stops.isNotEmpty ? _trip.stops.first : null;
+  }
+
+  Future<void> _syncTripStatus(int targetStatus, String reason) async {
+    final ok = await ApiService.advanceTripStatus(
+      _trip.id,
+      targetStatus,
+      reason,
+    );
+    if (!ok) {
+      await SyncQueueService().enqueue(
+        actionType: SyncAction.advanceTripStatus,
+        payload: {
+          'tripId': _trip.id,
+          'targetStatus': targetStatus,
+          'reason': reason,
+        },
+      );
+    }
   }
 
   void _advanceTripStep() async {
@@ -169,25 +588,34 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.atPickup);
         });
-        await ApiService.advanceTripStatus(_trip.id, 2, 'Tài xế đã đến kho Vinamilk lấy hàng');
+        await _syncTripStatus(2, 'Tài xế đã đến kho lấy hàng');
+        await _syncStopArrival(_findStopByType('PICK'));
+        await _recordHistory(1, 'Bắt đầu di chuyển đến điểm lấy hàng');
         break;
       case TripStep.atPickup:
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.loading);
         });
-        await ApiService.advanceTripStatus(_trip.id, 3, 'Bắt đầu bốc xếp hàng và kiểm tra niêm phong chì');
+        await _syncTripStatus(
+          3,
+          'Bắt đầu bốc xếp hàng và kiểm tra niêm phong chì',
+        );
+        await _recordHistory(2, 'Đang bốc xếp hàng tại điểm lấy');
         break;
       case TripStep.loading:
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.inTransit);
         });
-        await ApiService.advanceTripStatus(_trip.id, 4, 'Bốc xếp xong, xe bắt đầu khởi hành');
+        await _syncTripStatus(4, 'Bốc xếp xong, xe bắt đầu khởi hành');
+        await _recordHistory(3, 'Khởi hành vận chuyển trên tuyến');
         break;
       case TripStep.inTransit:
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.atDelivery);
         });
-        await ApiService.advanceTripStatus(_trip.id, 5, 'Xe đã tới kho Co.opmart Đà Nẵng');
+        await _syncTripStatus(5, 'Xe đã tới điểm giao hàng');
+        await _syncStopArrival(_findStopByType('DELIV'));
+        await _recordHistory(5, 'Đã tới điểm giao hàng và chuẩn bị dỡ hàng');
         break;
       case TripStep.atDelivery:
         // Switch to ePOD Tab
@@ -210,7 +638,9 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
         onAccept: () {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Đã nhận chuyến xe #CH-2026-0881 thành công! Đang kích hoạt dẫn đường...'),
+              content: Text(
+                'Đã nhận chuyến xe #CH-2026-0881 thành công! Đang kích hoạt dẫn đường...',
+              ),
               backgroundColor: VDBusColors.primary,
             ),
           );
@@ -229,9 +659,49 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   }
 
   void _openTruckNavigation() {
+    final waypoints = _trip.stops
+        .where((s) => s.latitude != null && s.longitude != null)
+        .map(
+          (s) => NavWaypoint(
+            id: s.id,
+            title: s.type.toUpperCase().contains('PICK')
+                ? 'ĐIỂM LẤY HÀNG'
+                : 'ĐIỂM GIAO HÀNG',
+            address: s.address,
+            contactName: s.contactName,
+            contactPhone: s.contactPhone,
+            position: LatLng(s.latitude!, s.longitude!),
+          ),
+        )
+        .toList();
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TruckNavigationScreen(
+          tripId: _trip.id,
+          orderId: _trip.orderId,
+          vehicleId: _vehicleId,
+          initialPosition: LatLng(_liveLat, _liveLng),
+          waypoints: waypoints,
+          onLocationChanged: (pos, speed, heading) {
+            if (!mounted) return;
+            setState(() {
+              _telemetry = {
+                ...?_telemetry,
+                'latitude': pos.latitude,
+                'longitude': pos.longitude,
+                'speedKmh': speed,
+                'headingDegrees': heading,
+              };
+            });
+          },
+          onStopArrived: (legIndex, wp) async {
+            if (!mounted) return;
+            await _recordHistory(
+              legIndex == 1 ? 2 : 5,
+              'Tài xế xác nhận đến ${wp?.title ?? 'điểm dừng $legIndex'} qua điều hướng',
+            );
+          },
           onFinishToEpod: () {
             setState(() {
               _trip = _trip.copyWith(currentStep: TripStep.atDelivery);
@@ -239,7 +709,9 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             });
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Đã đến Điểm giao hàng Vinamilk! Đang mở biên bản ký nhận ePOD.'),
+                content: Text(
+                  'Đã đến Điểm giao hàng! Đang mở biên bản ký nhận ePOD.',
+                ),
                 backgroundColor: VDBusColors.primary,
               ),
             );
@@ -249,89 +721,382 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     );
   }
 
-  void _showPreTripInspectionDialog() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.all(VDBusSpace.lg),
-        decoration: const BoxDecoration(
-          color: VDBusColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+  Future<void> _openPreTripChecklist() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => PreTripChecklistScreen(
+          vehiclePlate: _vehiclePlate,
+          vehicleId: _vehicleId,
+          tripId: _trip.id,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.fact_check_outlined, color: VDBusColors.primary, size: 22),
-                    SizedBox(width: 8),
-                    Text(
-                      'Kiểm tra an toàn trước chuyến (Pre-trip Inspection)',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: VDBusColors.textPrimary),
-                    ),
-                  ],
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.of(ctx).pop(),
-                ),
-              ],
+      ),
+    );
+
+    if (!mounted || result == null) return;
+    setState(() {
+      _preTripInspected = result['passed'] == true;
+      _checklistPercent = (result['completionPercent'] as num?)?.toDouble();
+      _checklistPassed = (result['passedItems'] as num?)?.toInt();
+      _checklistTotal = (result['totalItems'] as num?)?.toInt();
+    });
+  }
+
+  Future<void> _handleAttendanceToggle() async {
+    if (_attendanceLoading) return;
+    setState(() => _attendanceLoading = true);
+
+    if (_activeAttendanceId == null) {
+      final res = await ApiService.checkInAttendance(driverId: _driverId);
+      if (!mounted) return;
+      setState(() => _attendanceLoading = false);
+      if (res.isSuccess && res.data != null) {
+        setState(() {
+          _activeAttendanceId = res.data!['id']?.toString();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Check-in ca làm việc thành công!'),
+            backgroundColor: VDBusColors.successText,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res.error ?? 'Check-in thất bại.'),
+            backgroundColor: VDBusColors.errorText,
+          ),
+        );
+      }
+    } else {
+      final res = await ApiService.checkOutAttendance(_activeAttendanceId!);
+      if (!mounted) return;
+      setState(() => _attendanceLoading = false);
+      if (res.isSuccess) {
+        final workedHours = (res.data?['workedHours'] as num?)?.toDouble() ?? 0;
+        setState(() {
+          _activeAttendanceId = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Check-out ca thành công (${workedHours.toStringAsFixed(1)} giờ).',
             ),
-            const Divider(),
-            const SizedBox(height: 8),
-            _buildChecklistRow(Icons.tire_repair, 'Áp suất lốp xe (TPMS 6 bánh)', '110 - 118 PSI (Đạt chuẩn)'),
-            _buildChecklistRow(Icons.local_gas_station, 'Dầu Diesel và mức dầu bôi trơn', 'Còn 82% bình (Đạt chuẩn)'),
-            _buildChecklistRow(Icons.settings, 'Hệ thống phanh khí nén & ABS', 'Đồng hồ áp 8.5 bar (An toàn)'),
-            _buildChecklistRow(Icons.ac_unit, 'Hệ thống máy lạnh thùng đông', '-18.4°C (Sẵn sàng)'),
-            _buildChecklistRow(Icons.description_outlined, 'Giấy tờ xe & Phù hiệu xe tải', 'Đăng kiểm còn hạn đến 10/11/2026'),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () {
-                setState(() {
-                  _preTripInspected = true;
-                });
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Xác nhận xe 43C-189.24 đủ điều kiện lưu hành an toàn.'),
-                    backgroundColor: VDBusColors.successText,
-                  ),
-                );
-              },
-              icon: const Icon(Icons.check_circle_outline, size: 20),
-              label: const Text('XÁC NHẬN XE ĐỦ ĐIỀU KIỆN XUẤT BẾN'),
+            backgroundColor: VDBusColors.primary,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res.error ?? 'Check-out thất bại.'),
+            backgroundColor: VDBusColors.errorText,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showScanPackageDialog() async {
+    final codeController = TextEditingController();
+    final locationController = TextEditingController(
+      text: _trip.stops.isNotEmpty
+          ? _trip.stops.first.address
+          : 'Kho giao nhận Đà Nẵng',
+    );
+    bool submitting = false;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.qr_code_scanner, color: VDBusColors.primary, size: 22),
+              SizedBox(width: 8),
+              Text(
+                'Quét mã kiện hàng (QR/Barcode)',
+                style: TextStyle(fontSize: 16),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: codeController,
+                decoration: const InputDecoration(
+                  labelText: 'Mã kiện hàng (VD: PKG-ABCD1234)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: locationController,
+                decoration: const InputDecoration(
+                  labelText: 'Vị trí quét mã',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('HỦY'),
             ),
-            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final code = codeController.text.trim();
+                      if (code.isEmpty) return;
+                      final messenger = ScaffoldMessenger.of(this.context);
+                      setDialogState(() => submitting = true);
+                      final res = await ApiService.scanPackageCode(
+                        codeValue: code,
+                        scanLocation: locationController.text.trim(),
+                      );
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      if (res.isSuccess) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Đã xác nhận quét mã kiện hàng $code thành công.',
+                            ),
+                            backgroundColor: VDBusColors.successText,
+                          ),
+                        );
+                      } else if (res.statusCode == null) {
+                        await SyncQueueService().enqueue(
+                          actionType: SyncAction.scanPackageCode,
+                          payload: {
+                            'codeValue': code,
+                            'scannedByUserId': _driverId ?? '',
+                            'scanLocation': locationController.text.trim(),
+                          },
+                        );
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Offline — đã lưu mã $code vào hàng đợi đồng bộ.',
+                            ),
+                            backgroundColor: VDBusColors.amberAction,
+                          ),
+                        );
+                      } else {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              res.error ?? 'Không tìm thấy mã hàng.',
+                            ),
+                            backgroundColor: VDBusColors.errorText,
+                          ),
+                        );
+                      }
+                    },
+              child: const Text('XÁC NHẬN QUÉT'),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildChecklistRow(IconData icon, String title, String subtitle) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Row(
-        children: [
-          Icon(icon, color: VDBusColors.primary, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
+  Future<void> _showTripHistoryAndRegulationsSheet() async {
+    final history = _trip.id.isNotEmpty
+        ? await ApiService.getTripHistory(tripId: _trip.id)
+        : <Map<String, dynamic>>[];
+    if (!mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.7,
+        maxChildSize: 0.9,
+        minChildSize: 0.4,
+        builder: (_, scrollCtrl) => Container(
+          padding: const EdgeInsets.all(VDBusSpace.lg),
+          decoration: const BoxDecoration(
+            color: VDBusColors.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          ),
+          child: ListView(
+            controller: scrollCtrl,
+            children: [
+              const Text(
+                'Nhật ký hành trình & Quy định cấm tải',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: VDBusColors.textPrimary,
+                ),
+              ),
+              const Divider(),
+              const Text(
+                'Lịch sử hành trình chuyến xe',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: VDBusColors.primary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (history.isEmpty)
+                const Text(
+                  'Chưa có bản ghi lịch sử hành trình.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: VDBusColors.textSecondary,
+                  ),
+                )
+              else
+                ...history
+                    .take(8)
+                    .map(
+                      (h) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.timeline,
+                          size: 18,
+                          color: VDBusColors.primary,
+                        ),
+                        title: Text(
+                          h['description']?.toString() ??
+                              h['status']?.toString() ??
+                              '',
+                        ),
+                        subtitle: Text(_formatTollTime(h['occurredAtUtc'])),
+                      ),
+                    ),
+              const SizedBox(height: 12),
+              const Text(
+                'Quy định cấm tải & hạn chế tuyến đường',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: VDBusColors.warningText,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (_regulations.isEmpty)
+                const Text(
+                  'Chưa tải được dữ liệu quy định tuyến đường.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: VDBusColors.textSecondary,
+                  ),
+                )
+              else
+                ..._regulations
+                    .take(8)
+                    .map(
+                      (r) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.gavel_outlined,
+                          size: 18,
+                          color: VDBusColors.warningText,
+                        ),
+                        title: Text(r['routeName']?.toString() ?? ''),
+                        subtitle: Text(
+                          '${r['startTime'] ?? ''} - ${r['endTime'] ?? ''} · Tối đa ${r['maxWeightTons'] ?? 0} tấn · ${r['legalNote'] ?? ''}',
+                        ),
+                      ),
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCopilotSheet() async {
+    final questionCtrl = TextEditingController();
+    String? answer;
+    bool asking = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(VDBusSpace.lg),
+            decoration: const BoxDecoration(
+              color: VDBusColors.surface,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+            ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: VDBusColors.textPrimary)),
-                Text(subtitle, style: const TextStyle(fontSize: 12, color: VDBusColors.textSecondary)),
+                const Text(
+                  'Trợ lý VDBus AI Copilot',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: VDBusColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: questionCtrl,
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Hỏi về giờ lái, quy định cấm tải hoặc tuyến đường...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  onPressed: asking
+                      ? null
+                      : () async {
+                          final q = questionCtrl.text.trim();
+                          if (q.isEmpty) return;
+                          setModalState(() => asking = true);
+                          final res = await ApiService.queryCopilot(q);
+                          setModalState(() {
+                            asking = false;
+                            answer = res.isSuccess
+                                ? (res.data?['answer']?.toString() ??
+                                      jsonEncode(res.data))
+                                : (res.error ??
+                                      'Không thể kết nối AI Copilot.');
+                          });
+                        },
+                  icon: const Icon(Icons.auto_awesome),
+                  label: Text(asking ? 'ĐANG XỬ LÝ...' : 'GỬI CÂU HỎI'),
+                ),
+                if (answer != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: VDBusColors.primarySubtle,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      answer!,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: VDBusColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          const Icon(Icons.check_circle, color: VDBusColors.successText, size: 20),
-        ],
+        ),
       ),
     );
   }
@@ -405,7 +1170,9 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             Text('Xác nhận đăng xuất'),
           ],
         ),
-        content: const Text('Bạn có chắc chắn muốn đăng xuất ca làm việc hiện tại không?'),
+        content: const Text(
+          'Bạn có chắc chắn muốn đăng xuất ca làm việc hiện tại không?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -426,9 +1193,9 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     if (confirm == true) {
       await ApiService.clearSession();
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-      );
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
     }
   }
 
@@ -438,7 +1205,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
       appBar: AppBar(
         title: Row(
           children: [
-            const Icon(Icons.local_shipping, color: VDBusColors.primary, size: 24),
+            const Icon(
+              Icons.local_shipping,
+              color: VDBusColors.primary,
+              size: 24,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -446,12 +1217,19 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                 children: [
                   const Text(
                     'VDBus Tài xế',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: VDBusColors.textPrimary),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: VDBusColors.textPrimary,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
                     '$_driverName - Xe: $_vehiclePlate',
-                    style: const TextStyle(fontSize: 11, color: VDBusColors.textSecondary),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: VDBusColors.textSecondary,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -471,14 +1249,102 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircleAvatar(radius: 4, backgroundColor: VDBusColors.successText),
+                CircleAvatar(
+                  radius: 4,
+                  backgroundColor: VDBusColors.successText,
+                ),
                 SizedBox(width: 6),
                 Text(
                   'Trực tuyến',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: VDBusColors.successText),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: VDBusColors.successText,
+                  ),
                 ),
               ],
             ),
+          ),
+          // Badge hàng đợi đồng bộ offline & mục lỗi
+          if (_pendingSyncCount > 0 || _failedSyncCount > 0)
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.cloud_sync_outlined,
+                    size: 20,
+                    color: _failedSyncCount > 0 ? VDBusColors.errorText : null,
+                  ),
+                  tooltip: _failedSyncCount > 0
+                      ? 'Thử lại đồng bộ ($_failedSyncCount lỗi, $_pendingSyncCount chờ)'
+                      : 'Đồng bộ ngay ($_pendingSyncCount mục đang chờ)',
+                  onPressed: () async {
+                    if (_failedSyncCount > 0) {
+                      await SyncQueueService().retryFailed();
+                    } else {
+                      await SyncQueueService().flushQueue();
+                    }
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Đã thử đồng bộ lại hàng đợi (còn ${SyncQueueService().pendingCount} chờ, ${SyncQueueService().failedCount} lỗi).',
+                        ),
+                        backgroundColor: VDBusColors.primary,
+                      ),
+                    );
+                  },
+                ),
+                Positioned(
+                  top: 8,
+                  right: 6,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: _failedSyncCount > 0
+                          ? VDBusColors.errorText
+                          : VDBusColors.amberAction,
+                      shape: BoxShape.circle,
+                    ),
+                    constraints: const BoxConstraints(minWidth: 16),
+                    child: Text(
+                      '${_pendingSyncCount + _failedSyncCount}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: VDBusColors.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          // Chuyển đổi sáng / tối
+          IconButton(
+            icon: Icon(
+              Theme.of(context).brightness == Brightness.dark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+              size: 20,
+            ),
+            tooltip: 'Chuyển đổi giao diện sáng/tối',
+            onPressed: () => _themeController.toggle(),
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 20),
+            tooltip: 'Làm mới dữ liệu live',
+            onPressed: () async {
+              await _loadLiveData();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Đã làm mới dữ liệu phương tiện & giờ lái.'),
+                  backgroundColor: VDBusColors.primary,
+                ),
+              );
+            },
           ),
           IconButton(
             icon: const Icon(Icons.logout, size: 20),
@@ -553,7 +1419,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                 border: Border.all(color: VDBusColors.borderSubtle),
                 borderRadius: BorderRadius.circular(VDBusRadius.md),
                 boxShadow: const [
-                  BoxShadow(color: VDBusColors.shadowSm, blurRadius: 4, offset: Offset(0, 2)),
+                  BoxShadow(
+                    color: VDBusColors.shadowSm,
+                    blurRadius: 4,
+                    offset: Offset(0, 2),
+                  ),
                 ],
               ),
               child: Column(
@@ -565,7 +1435,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                       Expanded(
                         child: Row(
                           children: [
-                            const Icon(Icons.confirmation_number_outlined, size: 18, color: VDBusColors.primary),
+                            const Icon(
+                              Icons.confirmation_number_outlined,
+                              size: 18,
+                              color: VDBusColors.primary,
+                            ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -583,7 +1457,10 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                       ),
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: statusBg,
                           border: Border.all(color: statusText),
@@ -603,12 +1480,20 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      const Icon(Icons.inventory_2_outlined, size: 16, color: VDBusColors.primary),
+                      const Icon(
+                        Icons.inventory_2_outlined,
+                        size: 16,
+                        color: VDBusColors.primary,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           'Đơn hàng: ${_trip.orderCode} (Sữa tươi tiệt trùng Vinamilk)',
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: VDBusColors.textPrimary),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: VDBusColors.textPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -616,11 +1501,18 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      const Icon(Icons.scale_outlined, size: 16, color: VDBusColors.textMuted),
+                      const Icon(
+                        Icons.scale_outlined,
+                        size: 16,
+                        color: VDBusColors.textMuted,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         'Trọng tải: ${(_trip.totalWeightKg / 1000).toStringAsFixed(1)} tấn - ${_trip.totalVolumeCbm} CBM',
-                        style: const TextStyle(fontSize: 13, color: VDBusColors.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: VDBusColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -632,39 +1524,142 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
             // Pre-trip inspection banner
             InkWell(
-              onTap: _showPreTripInspectionDialog,
+              onTap: _openPreTripChecklist,
               borderRadius: BorderRadius.circular(VDBusRadius.sm),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 decoration: BoxDecoration(
-                  color: _preTripInspected ? VDBusColors.successBg : VDBusColors.warningBg,
+                  color: _preTripInspected
+                      ? VDBusColors.successBg
+                      : VDBusColors.warningBg,
                   borderRadius: BorderRadius.circular(VDBusRadius.sm),
-                  border: Border.all(color: _preTripInspected ? VDBusColors.successText : VDBusColors.warningText),
+                  border: Border.all(
+                    color: _preTripInspected
+                        ? VDBusColors.successText
+                        : VDBusColors.warningText,
+                  ),
                 ),
                 child: Row(
                   children: [
                     Icon(
-                      _preTripInspected ? Icons.verified : Icons.warning_amber_rounded,
-                      color: _preTripInspected ? VDBusColors.successText : VDBusColors.warningText,
+                      _preTripInspected
+                          ? Icons.verified
+                          : Icons.warning_amber_rounded,
+                      color: _preTripInspected
+                          ? VDBusColors.successText
+                          : VDBusColors.warningText,
                       size: 22,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        _preTripInspected
-                            ? 'Kiểm tra xe trước chuyến: ĐÃ ĐẠT YÊU CẦU'
-                            : 'Yêu cầu kiểm tra kỹ thuật xe trước khi xuất bến',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: _preTripInspected ? VDBusColors.successText : VDBusColors.warningText,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _preTripInspected
+                                ? 'Kiểm tra xe trước chuyến: ĐÃ ĐẠT YÊU CẦU'
+                                : 'Yêu cầu kiểm tra kỹ thuật xe trước khi xuất bến',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: _preTripInspected
+                                  ? VDBusColors.successText
+                                  : VDBusColors.warningText,
+                            ),
+                          ),
+                          if (_checklistTotal != null)
+                            Text(
+                              'Tiến độ: $_checklistPassed/$_checklistTotal hạng mục (${(_checklistPercent ?? 0).toStringAsFixed(0)}%)',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: VDBusColors.textSecondary,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    const Icon(Icons.arrow_forward_ios, size: 14, color: VDBusColors.textMuted),
+                    const Icon(
+                      Icons.arrow_forward_ios,
+                      size: 14,
+                      color: VDBusColors.textMuted,
+                    ),
                   ],
                 ),
               ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Shift Check-in/Check-out & QR Package Scan quick actions
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _attendanceLoading
+                        ? null
+                        : _handleAttendanceToggle,
+                    icon: Icon(
+                      _activeAttendanceId == null ? Icons.login : Icons.logout,
+                      size: 16,
+                      color: _activeAttendanceId == null
+                          ? VDBusColors.successText
+                          : VDBusColors.warningText,
+                    ),
+                    label: Text(
+                      _activeAttendanceId == null
+                          ? 'CHECK-IN CA'
+                          : 'CHECK-OUT CA',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: _activeAttendanceId == null
+                            ? VDBusColors.successText
+                            : VDBusColors.warningText,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      side: BorderSide(
+                        color: _activeAttendanceId == null
+                            ? VDBusColors.successBorder
+                            : VDBusColors.warningBorder,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _showScanPackageDialog,
+                    icon: const Icon(
+                      Icons.qr_code_scanner,
+                      size: 16,
+                      color: VDBusColors.primary,
+                    ),
+                    label: const Text(
+                      'QUÉT MÃ KIỆN HÀNG',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: VDBusColors.primary,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      side: const BorderSide(color: VDBusColors.primaryBorder),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
 
             const SizedBox(height: 12),
@@ -675,15 +1670,25 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _openTripOffer,
-                    icon: const Icon(Icons.flash_on, size: 16, color: VDBusColors.amberAction),
+                    icon: const Icon(
+                      Icons.flash_on,
+                      size: 16,
+                      color: VDBusColors.amberAction,
+                    ),
                     label: const Text(
                       'ĐỀ NGHỊ CHUYẾN (15S)',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: VDBusColors.amberAction),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: VDBusColors.amberAction,
+                      ),
                     ),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 44),
                       side: const BorderSide(color: VDBusColors.amberAction),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ),
                 ),
@@ -691,16 +1696,25 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: _openTruckNavigation,
-                    icon: const Icon(Icons.navigation, size: 16, color: VDBusColors.onPrimary),
+                    icon: const Icon(
+                      Icons.navigation,
+                      size: 16,
+                      color: VDBusColors.onPrimary,
+                    ),
                     label: const Text(
                       'DẪN ĐƯỜNG XE TẢI',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: VDBusColors.primary,
                       foregroundColor: VDBusColors.onPrimary,
                       minimumSize: const Size(0, 44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ),
                 ),
@@ -712,7 +1726,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             // Stops Timeline Header
             const Row(
               children: [
-                Icon(Icons.route_outlined, size: 18, color: VDBusColors.primary),
+                Icon(
+                  Icons.route_outlined,
+                  size: 18,
+                  color: VDBusColors.primary,
+                ),
                 SizedBox(width: 6),
                 Text(
                   'Lộ trình & Điểm dừng',
@@ -745,9 +1763,14 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
-                            color: isPickup ? VDBusColors.infoBg : VDBusColors.successBg,
+                            color: isPickup
+                                ? VDBusColors.infoBg
+                                : VDBusColors.successBg,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -755,7 +1778,9 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: isPickup ? VDBusColors.infoText : VDBusColors.successText,
+                              color: isPickup
+                                  ? VDBusColors.infoText
+                                  : VDBusColors.successText,
                             ),
                           ),
                         ),
@@ -775,19 +1800,34 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                               const SizedBox(height: 6),
                               Row(
                                 children: [
-                                  const Icon(Icons.person_outline, size: 14, color: VDBusColors.textSecondary),
+                                  const Icon(
+                                    Icons.person_outline,
+                                    size: 14,
+                                    color: VDBusColors.textSecondary,
+                                  ),
                                   const SizedBox(width: 4),
                                   Expanded(
                                     child: Text(
                                       stop.contactName,
-                                      style: const TextStyle(fontSize: 12, color: VDBusColors.textSecondary),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: VDBusColors.textSecondary,
+                                      ),
                                     ),
                                   ),
-                                  const Icon(Icons.phone_outlined, size: 14, color: VDBusColors.primary),
+                                  const Icon(
+                                    Icons.phone_outlined,
+                                    size: 14,
+                                    color: VDBusColors.primary,
+                                  ),
                                   const SizedBox(width: 4),
                                   Text(
                                     stop.contactPhone,
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VDBusColors.primary),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: VDBusColors.primary,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -828,7 +1868,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           // Fullscreen Navigation CTA
           ElevatedButton.icon(
             onPressed: _openTruckNavigation,
-            icon: const Icon(Icons.navigation_outlined, size: 20, color: VDBusColors.onPrimary),
+            icon: const Icon(
+              Icons.navigation_outlined,
+              size: 20,
+              color: VDBusColors.onPrimary,
+            ),
             label: const Text(
               'MỞ DẪN ĐƯỜNG HEADING-UP TOÀN MÀN HÌNH',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -837,20 +1881,39 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
               backgroundColor: VDBusColors.amberAction,
               foregroundColor: VDBusColors.onPrimary,
               minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+              ),
             ),
           ),
 
           const SizedBox(height: 12),
 
           // Live Map Card
-          DriverOsmMap(
-            currentPosition: const LatLng(16.0712, 108.1754),
-            pickupPosition: const LatLng(16.0825, 108.1482),
-            deliveryPosition: const LatLng(16.0682, 108.2124),
-            licensePlate: _vehiclePlate,
-            headingDegrees: 120,
-            height: 260,
+          Builder(
+            builder: (_) {
+              final pickupStop = _findStopByType('PICK');
+              final deliveryStop = _findStopByType('DELIV');
+              final pickupPos =
+                  (pickupStop?.latitude != null &&
+                      pickupStop?.longitude != null)
+                  ? LatLng(pickupStop!.latitude!, pickupStop.longitude!)
+                  : const LatLng(16.0825, 108.1482);
+              final deliveryPos =
+                  (deliveryStop?.latitude != null &&
+                      deliveryStop?.longitude != null)
+                  ? LatLng(deliveryStop!.latitude!, deliveryStop.longitude!)
+                  : const LatLng(16.0682, 108.2124);
+
+              return DriverOsmMap(
+                currentPosition: LatLng(_liveLat, _liveLng),
+                pickupPosition: pickupPos,
+                deliveryPosition: deliveryPos,
+                licensePlate: _vehiclePlate,
+                headingDegrees: _liveHeading,
+                height: 260,
+              );
+            },
           ),
 
           const SizedBox(height: 16),
@@ -866,19 +1929,47 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                     border: Border.all(color: VDBusColors.borderSubtle),
                     borderRadius: BorderRadius.circular(VDBusRadius.sm),
                   ),
-                  child: const Column(
+                  child: Column(
                     children: [
-                      Row(
+                      const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.speed, size: 14, color: VDBusColors.primary),
+                          Icon(
+                            Icons.speed,
+                            size: 14,
+                            color: VDBusColors.primary,
+                          ),
                           SizedBox(width: 4),
-                          Text('TỐC ĐỘ GPS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: VDBusColors.textSecondary)),
+                          Text(
+                            'TỐC ĐỘ GPS',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: VDBusColors.textSecondary,
+                            ),
+                          ),
                         ],
                       ),
-                      SizedBox(height: 4),
-                      Text('54', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: VDBusColors.primary)),
-                      Text('km/h (Hợp quy)', style: TextStyle(fontSize: 11, color: VDBusColors.successText)),
+                      const SizedBox(height: 4),
+                      Text(
+                        _liveSpeedKmh.round().toString(),
+                        style: const TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                          color: VDBusColors.primary,
+                        ),
+                      ),
+                      Text(
+                        _liveSpeedKmh > 60
+                            ? 'Vượt tốc độ cho phép'
+                            : 'km/h (Hợp quy)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: _liveSpeedKmh > 60
+                              ? VDBusColors.errorText
+                              : VDBusColors.successText,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -892,19 +1983,45 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                     border: Border.all(color: VDBusColors.borderSubtle),
                     borderRadius: BorderRadius.circular(VDBusRadius.sm),
                   ),
-                  child: const Column(
+                  child: Column(
                     children: [
-                      Row(
+                      const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.timer_outlined, size: 14, color: VDBusColors.warningText),
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 14,
+                            color: VDBusColors.warningText,
+                          ),
                           SizedBox(width: 4),
-                          Text('GIỜ LÁI (NĐ 10/2020)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: VDBusColors.textSecondary)),
+                          Text(
+                            'GIỜ LÁI (NĐ 10/2020)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: VDBusColors.textSecondary,
+                            ),
+                          ),
                         ],
                       ),
-                      SizedBox(height: 4),
-                      Text('55', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: VDBusColors.warningText)),
-                      Text('phút còn lại / 4h', style: TextStyle(fontSize: 11, color: VDBusColors.warningText)),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$_remainingDriveMinutes',
+                        style: const TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                          color: VDBusColors.warningText,
+                        ),
+                      ),
+                      Text(
+                        'phút còn lại / 4h',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: _remainingDriveMinutes < 30
+                              ? VDBusColors.errorText
+                              : VDBusColors.warningText,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -929,36 +2046,122 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.ac_unit, size: 16, color: VDBusColors.infoText),
+                        Icon(
+                          Icons.ac_unit,
+                          size: 16,
+                          color: VDBusColors.infoText,
+                        ),
                         SizedBox(width: 4),
-                        Text('NHIỆT ĐỘ THÙNG', style: TextStyle(fontSize: 11, color: VDBusColors.textSecondary)),
+                        Text(
+                          'NHIỆT ĐỘ THÙNG',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: VDBusColors.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    const Text('-18.4°C', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: VDBusColors.infoText)),
-                    const Text('Định mức -20°C đến -16°C', style: TextStyle(fontSize: 10, color: VDBusColors.textMuted)),
+                    Text(
+                      _cargoTempC == null
+                          ? '—'
+                          : '${_cargoTempC!.toStringAsFixed(1)}°C',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: VDBusColors.infoText,
+                      ),
+                    ),
+                    const Text(
+                      'Định mức -20°C đến -16°C',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: VDBusColors.textMuted,
+                      ),
+                    ),
                   ],
                 ),
-                Container(height: 40, width: 1, color: VDBusColors.borderSubtle),
+                Container(
+                  height: 40,
+                  width: 1,
+                  color: VDBusColors.borderSubtle,
+                ),
                 Column(
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.tire_repair, size: 16, color: VDBusColors.successText),
+                        Icon(
+                          Icons.tire_repair,
+                          size: 16,
+                          color: VDBusColors.successText,
+                        ),
                         SizedBox(width: 4),
-                        Text('ÁP SUẤT LỐP (TPMS)', style: TextStyle(fontSize: 11, color: VDBusColors.textSecondary)),
+                        Text(
+                          'ÁP SUẤT LỐP (TPMS)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: VDBusColors.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    const Text('6 / 6 LỐP ĐẠT', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: VDBusColors.successText)),
-                    const Text('112 - 116 PSI', style: TextStyle(fontSize: 10, color: VDBusColors.textMuted)),
+                    Text(
+                      _tireSummary,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: _tireAlertCount > 0
+                            ? VDBusColors.warningText
+                            : VDBusColors.successText,
+                      ),
+                    ),
+                    Text(
+                      _tirePressureRange,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: VDBusColors.textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+
+          if (_detentions.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: VDBusColors.warningBg,
+                border: Border.all(color: VDBusColors.warningText),
+                borderRadius: BorderRadius.circular(VDBusRadius.sm),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.timer_off_outlined,
+                    color: VDBusColors.warningText,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Lệnh dừng xe: ${_detentions.length} bản ghi neo bãi (${_detentions.first['geofence']?['name'] ?? 'Kho/Bãi'} - ${_detentions.first['detentionMinutes'] ?? 0} phút)',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: VDBusColors.warningText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // Open Full Cockpit Button
           OutlinedButton.icon(
@@ -968,6 +2171,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                   builder: (_) => CockpitScreen(
                     vehiclePlate: _vehiclePlate,
                     driverName: _driverName,
+                    vehicleId: _vehicleId,
+                    driverId: _driverId,
                   ),
                 ),
               );
@@ -982,7 +2187,16 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
   // TAB 3: ePOD Ký nhận điện tử
   Widget _buildEpodTab() {
-    return EpodScreen(trip: _trip);
+    return EpodScreen(
+      trip: _trip,
+      onCompleted: () {
+        if (!mounted) return;
+        setState(() {
+          _trip = _trip.copyWith(currentStep: TripStep.completed);
+          _currentIndex = 0;
+        });
+      },
+    );
   }
 
   // TAB 4: Ví xe & Sổ sách chi phí
@@ -1002,7 +2216,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.folder_shared_outlined, color: VDBusColors.primary, size: 36),
+                const Icon(
+                  Icons.folder_shared_outlined,
+                  color: VDBusColors.primary,
+                  size: 36,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -1010,12 +2228,19 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                     children: [
                       Text(
                         'Hồ sơ Phương tiện: $_vehiclePlate',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: VDBusColors.primary),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: VDBusColors.primary,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         _vehicleModel,
-                        style: const TextStyle(fontSize: 12, color: VDBusColors.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: VDBusColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -1033,9 +2258,19 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
               borderRadius: BorderRadius.circular(VDBusRadius.sm),
               side: const BorderSide(color: VDBusColors.borderSubtle),
             ),
-            leading: const Icon(Icons.badge_outlined, color: VDBusColors.primary, size: 24),
-            title: const Text('Ví giấy tờ pháp lý xe & tài xế', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('GPLX, Đăng kiểm, Phù hiệu, Bảo hiểm PTI', style: TextStyle(fontSize: 12)),
+            leading: const Icon(
+              Icons.badge_outlined,
+              color: VDBusColors.primary,
+              size: 24,
+            ),
+            title: const Text(
+              'Ví giấy tờ pháp lý xe & tài xế',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'GPLX, Đăng kiểm, Phù hiệu, Bảo hiểm PTI',
+              style: TextStyle(fontSize: 12),
+            ),
             trailing: const Icon(Icons.arrow_forward_ios, size: 14),
             onTap: () {
               Navigator.of(context).push(
@@ -1058,9 +2293,19 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
               borderRadius: BorderRadius.circular(VDBusRadius.sm),
               side: const BorderSide(color: VDBusColors.borderSubtle),
             ),
-            leading: const Icon(Icons.local_gas_station_outlined, color: VDBusColors.warningText, size: 24),
-            title: const Text('Nhật ký đổ dầu & Hóa đơn VAT', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('Ghi nhận số lít, đơn giá, hóa đơn xăng dầu dọc đường', style: TextStyle(fontSize: 12)),
+            leading: const Icon(
+              Icons.local_gas_station_outlined,
+              color: VDBusColors.warningText,
+              size: 24,
+            ),
+            title: const Text(
+              'Nhật ký đổ dầu & Hóa đơn VAT',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Ghi nhận số lít, đơn giá, hóa đơn xăng dầu dọc đường',
+              style: TextStyle(fontSize: 12),
+            ),
             trailing: const Icon(Icons.arrow_forward_ios, size: 14),
             onTap: () {
               Navigator.of(context).push(
@@ -1068,6 +2313,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                   builder: (_) => FuelEntryScreen(
                     vehiclePlate: _vehiclePlate,
                     driverName: _driverName,
+                    vehicleId: _vehicleId,
+                    driverId: _driverId,
                   ),
                 ),
               );
@@ -1076,7 +2323,57 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
           const SizedBox(height: 12),
 
-          // Toll fee summary
+          ListTile(
+            tileColor: VDBusColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(VDBusRadius.sm),
+              side: const BorderSide(color: VDBusColors.borderSubtle),
+            ),
+            leading: const Icon(
+              Icons.gavel_outlined,
+              color: VDBusColors.infoText,
+              size: 24,
+            ),
+            title: const Text(
+              'Nhật ký hành trình & Quy định cấm tải',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Lịch sử chuyến xe và khung giờ cấm đường bộ',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+            onTap: _showTripHistoryAndRegulationsSheet,
+          ),
+
+          const SizedBox(height: 12),
+
+          ListTile(
+            tileColor: VDBusColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(VDBusRadius.sm),
+              side: const BorderSide(color: VDBusColors.borderSubtle),
+            ),
+            leading: const Icon(
+              Icons.auto_awesome_outlined,
+              color: VDBusColors.primary,
+              size: 24,
+            ),
+            title: const Text(
+              'Trợ lý AI VDBus Copilot',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Hỏi đáp nhanh quy định, tuyến đường và giờ lái HOS',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+            onTap: _showCopilotSheet,
+          ),
+
+          const SizedBox(height: 12),
+
+          // Toll fee summary (du lieu live tu backend)
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -1084,25 +2381,78 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
               border: Border.all(color: VDBusColors.borderSubtle),
               borderRadius: BorderRadius.circular(VDBusRadius.sm),
             ),
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                const Row(
                   children: [
-                    Icon(Icons.toll_outlined, size: 18, color: VDBusColors.infoText),
+                    Icon(
+                      Icons.toll_outlined,
+                      size: 18,
+                      color: VDBusColors.infoText,
+                    ),
                     SizedBox(width: 6),
-                    Text('Lịch sử phí đường bộ VETC / ePass', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    Text(
+                      'Lịch sử phí đường bộ VETC / ePass',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ],
                 ),
-                SizedBox(height: 8),
-                Text('Trạm BOT Điện Bàn: 76.000 VNĐ (10:15 - 01/11/2026)', style: TextStyle(fontSize: 12, color: VDBusColors.textSecondary)),
-                SizedBox(height: 4),
-                Text('Trạm BOT Nam Hải Vân: 110.000 VNĐ (07:30 - 01/11/2026)', style: TextStyle(fontSize: 12, color: VDBusColors.textSecondary)),
+                const SizedBox(height: 8),
+                if (_tolls.isEmpty)
+                  const Text(
+                    'Chưa ghi nhận giao dịch phí đường bộ nào.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: VDBusColors.textSecondary,
+                    ),
+                  )
+                else
+                  ..._tolls
+                      .take(5)
+                      .map(
+                        (t) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '${t['stationName'] ?? 'Trạm BOT'}: '
+                            '${_formatVnd(t['amountVnd'])} '
+                            '(${_formatTollTime(t['passedAtUtc'])})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: VDBusColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
               ],
             ),
           ),
         ],
       ),
     );
+  }
+
+  /// Định dạng số tiền kiểu Việt Nam.
+  String _formatVnd(dynamic value) {
+    final amount = value is num ? value.toDouble() : 0.0;
+    final formatted = amount
+        .toStringAsFixed(0)
+        .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.');
+    return '$formatted VNĐ';
+  }
+
+  /// Định dạng thời gian qua trạm BOT.
+  String _formatTollTime(dynamic value) {
+    if (value is! String) return '—';
+    final dt = DateTime.tryParse(value);
+    if (dt == null) return '—';
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final dd = dt.day.toString().padLeft(2, '0');
+    final mm2 = dt.month.toString().padLeft(2, '0');
+    return '$hh:$mm - $dd/$mm2/${dt.year}';
   }
 }

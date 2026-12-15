@@ -91,8 +91,8 @@ public class AuditLogInterceptor : SaveChangesInterceptor
             Guid tenantId = Guid.Empty;
             if (entry.Entity is ITenantEntity tenantEntity)
             {
-                // Tự động gán TenantId nếu là entity mới và chưa gán
-                if (entry.State == EntityState.Added && tenantEntity.TenantId == Guid.Empty && _currentTenantService.TenantId.HasValue)
+                // Luôn khóa TenantId theo tenant của phiên hiện tại khi thêm mới (tránh ghi chéo tenant)
+                if (entry.State == EntityState.Added && _currentTenantService.TenantId.HasValue && _currentTenantService.TenantId.Value != Guid.Empty)
                 {
                     tenantEntity.TenantId = _currentTenantService.TenantId.Value;
                 }

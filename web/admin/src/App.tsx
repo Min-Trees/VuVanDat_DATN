@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ToastProvider } from '@vdbus/design-system';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { hasPermission, TAB_PERMISSIONS } from './auth/rbac';
 import { I18nProvider } from './i18n/i18nContext';
 import { LoginForm } from './auth/LoginForm';
 import { AppLayout } from './layout/AppLayout';
@@ -35,8 +36,14 @@ import { SettingsPage } from './pages/SettingsPage';
 import { UsersPage } from './pages/UsersPage';
 
 const MainContent = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
   const [currentTab, setCurrentTab] = useState('dashboard');
+
+  const requiredPermission = TAB_PERMISSIONS[currentTab];
+  const effectiveTab =
+    !requiredPermission || hasPermission(user?.role, requiredPermission)
+      ? currentTab
+      : 'dashboard';
 
   if (isLoading) {
     return (
@@ -51,36 +58,36 @@ const MainContent = () => {
   }
 
   return (
-    <AppLayout currentTab={currentTab} onTabChange={setCurrentTab}>
-      {currentTab === 'dashboard' && <DashboardPage />}
-      {currentTab === 'orders' && <OrdersPage />}
-      {currentTab === 'dispatch' && <DispatchConsolePage />}
-      {currentTab === 'operations' && <OperationsPage />}
-      {currentTab === 'trips' && <TripsPage />}
-      {currentTab === 'delivery' && <DeliveryPage />}
-      {currentTab === 'commerce' && <CommercePage />}
-      {currentTab === 'safety' && <SafetyPage />}
-      {currentTab === 'fleet' && <FleetPage />}
-      {currentTab === 'driver' && <DriverManagementPage />}
-      {currentTab === 'partners' && <PartnersPage />}
-      {currentTab === 'finance' && <FinancePage />}
-      {currentTab === 'admin' && <AdminSystemPage />}
-      {currentTab === 'users' && <UsersPage />}
-      {currentTab === 'audit' && <AuditLogPage />}
-      {currentTab === 'settings' && <SettingsPage />}
-      {currentTab === 'fleet-map' && <FleetMapPage />}
-      {currentTab === 'telematics' && <ColdChainTpmsPage />}
-      {currentTab === 'hos-detention' && <HosDetentionPage />}
-      {currentTab === 'axle-load' && <AxleLoadPage />}
-      {currentTab === 'customers' && <CustomersPage />}
-      {currentTab === 'vehicles' && <VehiclesPage />}
-      {currentTab === 'drivers' && <DriversPage />}
-      {currentTab === 'invoices' && <InvoicesPage />}
-      {currentTab === 'pnl' && <PnLPage />}
-      {currentTab === 'fuel' && <FuelMaintenancePage />}
-      {currentTab === 'subscriptions' && <SubscriptionsCopilotPage />}
-      {currentTab === 'regulations' && <RegulationsPage />}
-      {currentTab === 'vetc' && <VetcTollPage />}
+    <AppLayout currentTab={effectiveTab} onTabChange={setCurrentTab}>
+      {effectiveTab === 'dashboard' && <DashboardPage />}
+      {effectiveTab === 'orders' && <OrdersPage />}
+      {effectiveTab === 'dispatch' && <DispatchConsolePage />}
+      {effectiveTab === 'operations' && <OperationsPage />}
+      {effectiveTab === 'trips' && <TripsPage />}
+      {effectiveTab === 'delivery' && <DeliveryPage />}
+      {effectiveTab === 'commerce' && <CommercePage />}
+      {effectiveTab === 'safety' && <SafetyPage />}
+      {effectiveTab === 'fleet' && <FleetPage />}
+      {effectiveTab === 'driver' && <DriverManagementPage />}
+      {effectiveTab === 'partners' && <PartnersPage />}
+      {effectiveTab === 'finance' && <FinancePage />}
+      {effectiveTab === 'admin' && <AdminSystemPage />}
+      {effectiveTab === 'users' && <UsersPage />}
+      {effectiveTab === 'audit' && <AuditLogPage />}
+      {effectiveTab === 'settings' && <SettingsPage />}
+      {effectiveTab === 'fleet-map' && <FleetMapPage />}
+      {effectiveTab === 'telematics' && <ColdChainTpmsPage />}
+      {effectiveTab === 'hos-detention' && <HosDetentionPage />}
+      {effectiveTab === 'axle-load' && <AxleLoadPage />}
+      {effectiveTab === 'customers' && <CustomersPage />}
+      {effectiveTab === 'vehicles' && <VehiclesPage />}
+      {effectiveTab === 'drivers' && <DriversPage />}
+      {effectiveTab === 'invoices' && <InvoicesPage />}
+      {effectiveTab === 'pnl' && <PnLPage />}
+      {effectiveTab === 'fuel' && <FuelMaintenancePage />}
+      {effectiveTab === 'subscriptions' && <SubscriptionsCopilotPage />}
+      {effectiveTab === 'regulations' && <RegulationsPage />}
+      {effectiveTab === 'vetc' && <VetcTollPage />}
     </AppLayout>
   );
 };

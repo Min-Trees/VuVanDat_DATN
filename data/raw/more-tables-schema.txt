@@ -1,0 +1,424 @@
+﻿table_name|column_name|data_type|is_nullable
+CodTransactions|Id|uuid|NO
+CodTransactions|CreatedAtUtc|timestamp with time zone|NO
+CodTransactions|UpdatedAtUtc|timestamp with time zone|YES
+CodTransactions|TenantId|uuid|YES
+CodTransactions|AmountVnd|numeric|NO
+CodTransactions|CollectedAtUtc|timestamp with time zone|YES
+CodTransactions|DriverId|uuid|YES
+CodTransactions|FeeAmountVnd|numeric|NO
+CodTransactions|HandedOverAtUtc|timestamp with time zone|YES
+CodTransactions|HandoverReceiptNumber|text|NO
+CodTransactions|Notes|text|NO
+CodTransactions|OrderId|uuid|YES
+CodTransactions|ReconciledAtUtc|timestamp with time zone|YES
+CodTransactions|Status|integer|NO
+CodTransactions|TransactionCode|text|NO
+CodTransactions|TripId|uuid|YES
+CodTransactions|WaybillId|uuid|YES
+ContractAmendments|Id|uuid|NO
+ContractAmendments|CreatedAtUtc|timestamp with time zone|NO
+ContractAmendments|UpdatedAtUtc|timestamp with time zone|YES
+ContractAmendments|TenantId|uuid|YES
+ContractAmendments|AmendmentNumber|integer|NO
+ContractAmendments|ApprovedByUserId|text|NO
+ContractAmendments|ContractId|uuid|NO
+ContractAmendments|Description|text|NO
+ContractAmendments|EffectiveFromUtc|timestamp with time zone|NO
+ContractAmendments|EffectiveToUtc|timestamp with time zone|YES
+ContractAmendments|NewRateAmountVnd|numeric|NO
+ContractAmendments|Title|text|NO
+DeliveryNotes|Id|uuid|NO
+DeliveryNotes|CreatedAtUtc|timestamp with time zone|NO
+DeliveryNotes|UpdatedAtUtc|timestamp with time zone|YES
+DeliveryNotes|TenantId|uuid|YES
+DeliveryNotes|DamagedPackageCount|integer|NO
+DeliveryNotes|DiscrepancyReason|text|NO
+DeliveryNotes|MissingPackageCount|integer|NO
+DeliveryNotes|NoteCode|text|NO
+DeliveryNotes|Notes|text|NO
+DeliveryNotes|OrderId|uuid|YES
+DeliveryNotes|PackageCount|integer|NO
+DeliveryNotes|ReceiverIdNumber|text|NO
+DeliveryNotes|ReceiverName|text|NO
+DeliveryNotes|ReceiverPhone|text|NO
+DeliveryNotes|SignatureHash|text|NO
+DeliveryNotes|SignedAtUtc|timestamp with time zone|YES
+DeliveryNotes|Status|integer|NO
+DeliveryNotes|TotalWeightKg|numeric|NO
+DeliveryNotes|TripId|uuid|YES
+DeliveryNotes|WaybillId|uuid|YES
+DriverShifts|Id|uuid|NO
+DriverShifts|CreatedAtUtc|timestamp with time zone|NO
+DriverShifts|UpdatedAtUtc|timestamp with time zone|YES
+DriverShifts|TenantId|uuid|YES
+DriverShifts|ActualHours|numeric|NO
+DriverShifts|DriverId|uuid|NO
+DriverShifts|DriverName|text|NO
+DriverShifts|Notes|text|NO
+DriverShifts|PlannedHours|numeric|NO
+DriverShifts|ShiftEndUtc|timestamp with time zone|NO
+DriverShifts|ShiftStartUtc|timestamp with time zone|NO
+DriverShifts|ShiftType|text|NO
+DriverShifts|Status|text|NO
+DriverShifts|VehicleId|uuid|YES
+DriverShifts|VehicleLicensePlate|text|NO
+ElectronicSignatures|Id|uuid|NO
+ElectronicSignatures|CreatedAtUtc|timestamp with time zone|NO
+ElectronicSignatures|UpdatedAtUtc|timestamp with time zone|YES
+ElectronicSignatures|TenantId|uuid|YES
+ElectronicSignatures|CertificateNumber|text|NO
+ElectronicSignatures|DeliveryNoteId|uuid|YES
+ElectronicSignatures|HashSha256|text|NO
+ElectronicSignatures|Latitude|double precision|NO
+ElectronicSignatures|Longitude|double precision|NO
+ElectronicSignatures|PodRecordId|uuid|YES
+ElectronicSignatures|SignatureData|text|NO
+ElectronicSignatures|SignedAtUtc|timestamp with time zone|NO
+ElectronicSignatures|SignerIdNumber|text|NO
+ElectronicSignatures|SignerName|text|NO
+ElectronicSignatures|SignerRole|text|NO
+ElectronicSignatures|Status|integer|NO
+ElectronicSignatures|VerifiedAtUtc|timestamp with time zone|YES
+ElectronicSignatures|VerifiedByUserId|text|NO
+LeadActivities|Id|uuid|NO
+LeadActivities|CreatedAtUtc|timestamp with time zone|NO
+LeadActivities|UpdatedAtUtc|timestamp with time zone|YES
+LeadActivities|TenantId|uuid|YES
+LeadActivities|ActivityType|text|NO
+LeadActivities|Description|text|NO
+LeadActivities|LeadId|uuid|NO
+LeadActivities|NextFollowUpAtUtc|timestamp with time zone|YES
+LeadActivities|Outcome|text|NO
+LeadActivities|PerformedAtUtc|timestamp with time zone|NO
+LeadActivities|PerformedByUserId|text|NO
+LeadActivities|Title|text|NO
+Leads|Id|uuid|NO
+Leads|CreatedAtUtc|timestamp with time zone|NO
+Leads|UpdatedAtUtc|timestamp with time zone|YES
+Leads|TenantId|uuid|YES
+Leads|Address|text|NO
+Leads|CompanyName|text|NO
+Leads|ContactName|text|NO
+Leads|ConvertedCustomerId|uuid|YES
+Leads|Email|text|NO
+Leads|EstimatedValueVnd|numeric|NO
+Leads|IsActive|boolean|NO
+Leads|LastContactedAtUtc|timestamp with time zone|YES
+Leads|MonthlyVolumeTon|numeric|NO
+Leads|NextFollowUpAtUtc|timestamp with time zone|YES
+Leads|Notes|text|NO
+Leads|OwnerUserId|text|NO
+Leads|PhoneNumber|text|NO
+Leads|Priority|integer|NO
+Leads|Source|text|NO
+Leads|Status|integer|NO
+Leads|TaxCode|text|NO
+PartnerContracts|Id|uuid|NO
+PartnerContracts|CreatedAtUtc|timestamp with time zone|NO
+PartnerContracts|UpdatedAtUtc|timestamp with time zone|YES
+PartnerContracts|TenantId|uuid|YES
+PartnerContracts|ContractCode|text|NO
+PartnerContracts|EffectiveFromUtc|timestamp with time zone|NO
+PartnerContracts|EffectiveToUtc|timestamp with time zone|NO
+PartnerContracts|FuelSurchargePercent|numeric|NO
+PartnerContracts|MinimumCommitmentVnd|numeric|NO
+PartnerContracts|Notes|text|NO
+PartnerContracts|PartnerId|uuid|NO
+PartnerContracts|PartnerName|text|NO
+PartnerContracts|RateAmountVnd|numeric|NO
+PartnerContracts|RateUnit|text|NO
+PartnerContracts|Status|integer|NO
+PartnerContracts|TollsIncluded|numeric|NO
+PartnerPayables|Id|uuid|NO
+PartnerPayables|CreatedAtUtc|timestamp with time zone|NO
+PartnerPayables|UpdatedAtUtc|timestamp with time zone|YES
+PartnerPayables|TenantId|uuid|YES
+PartnerPayables|AmountVnd|numeric|NO
+PartnerPayables|DueDateUtc|timestamp with time zone|NO
+PartnerPayables|Notes|text|NO
+PartnerPayables|OutstandingAmountVnd|numeric|NO
+PartnerPayables|PaidAmountVnd|numeric|NO
+PartnerPayables|PaidAtUtc|timestamp with time zone|YES
+PartnerPayables|PartnerId|uuid|NO
+PartnerPayables|PartnerName|text|NO
+PartnerPayables|PaymentReference|text|NO
+PartnerPayables|ReconciliationId|uuid|YES
+PartnerPayables|Status|integer|NO
+PartnerPayables|SubcontractId|uuid|YES
+ProfitAnalyses|Id|uuid|NO
+ProfitAnalyses|CreatedAtUtc|timestamp with time zone|NO
+ProfitAnalyses|UpdatedAtUtc|timestamp with time zone|YES
+ProfitAnalyses|TenantId|uuid|YES
+ProfitAnalyses|CostPerKmVnd|numeric|NO
+ProfitAnalyses|Dimension|integer|NO
+ProfitAnalyses|DimensionKey|text|NO
+ProfitAnalyses|DimensionName|text|NO
+ProfitAnalyses|GrossMarginPercent|numeric|NO
+ProfitAnalyses|GrossProfitVnd|numeric|NO
+ProfitAnalyses|PeriodEndUtc|timestamp with time zone|NO
+ProfitAnalyses|PeriodStartUtc|timestamp with time zone|NO
+ProfitAnalyses|RevenuePerTripVnd|numeric|NO
+ProfitAnalyses|RevenueVnd|numeric|NO
+ProfitAnalyses|TotalCostVnd|numeric|NO
+ProfitAnalyses|TotalDistanceKm|numeric|NO
+ProfitAnalyses|TripCount|integer|NO
+Quotations|Id|uuid|NO
+Quotations|CreatedAtUtc|timestamp with time zone|NO
+Quotations|UpdatedAtUtc|timestamp with time zone|YES
+Quotations|TenantId|uuid|YES
+Quotations|ApprovalId|uuid|YES
+Quotations|CargoType|text|NO
+Quotations|CreatedByUserId|text|NO
+Quotations|CustomerId|uuid|NO
+Quotations|CustomerName|text|NO
+Quotations|DiscountAmountVnd|numeric|NO
+Quotations|DistanceKm|numeric|NO
+Quotations|FreightAmountVnd|numeric|NO
+Quotations|Notes|text|NO
+Quotations|QuotationCode|text|NO
+Quotations|Status|integer|NO
+Quotations|SurchargeAmountVnd|numeric|NO
+Quotations|TaxAmountVnd|numeric|NO
+Quotations|TaxPercent|numeric|NO
+Quotations|TotalAmountVnd|numeric|NO
+Quotations|TransportRequestId|uuid|YES
+Quotations|ValidUntilUtc|timestamp with time zone|YES
+Quotations|VehicleType|text|NO
+Quotations|VolumeCbm|numeric|NO
+Quotations|WeightKg|numeric|NO
+Receivables|Id|uuid|NO
+Receivables|CreatedAtUtc|timestamp with time zone|NO
+Receivables|UpdatedAtUtc|timestamp with time zone|YES
+Receivables|TenantId|uuid|YES
+Receivables|AmountVnd|numeric|NO
+Receivables|CustomerId|uuid|NO
+Receivables|CustomerName|text|NO
+Receivables|DueDateUtc|timestamp with time zone|NO
+Receivables|InterestAmountVnd|numeric|NO
+Receivables|InvoiceCode|text|NO
+Receivables|InvoiceId|uuid|YES
+Receivables|Notes|text|NO
+Receivables|OutstandingAmountVnd|numeric|NO
+Receivables|OverdueDays|integer|NO
+Receivables|PaidAmountVnd|numeric|NO
+Receivables|Status|integer|NO
+ReturnGoods|Id|uuid|NO
+ReturnGoods|CreatedAtUtc|timestamp with time zone|NO
+ReturnGoods|UpdatedAtUtc|timestamp with time zone|YES
+ReturnGoods|TenantId|uuid|YES
+ReturnGoods|ApprovedAtUtc|timestamp with time zone|YES
+ReturnGoods|ApprovedByUserId|text|NO
+ReturnGoods|Notes|text|NO
+ReturnGoods|OrderId|uuid|YES
+ReturnGoods|PackageCount|integer|NO
+ReturnGoods|Reason|text|NO
+ReturnGoods|ReasonCode|text|NO
+ReturnGoods|ReceivedAtUtc|timestamp with time zone|YES
+ReturnGoods|RefundAmountVnd|numeric|NO
+ReturnGoods|RequestedAtUtc|timestamp with time zone|YES
+ReturnGoods|ReturnCode|text|NO
+ReturnGoods|Status|integer|NO
+ReturnGoods|WaybillId|uuid|YES
+ReturnGoods|WeightKg|numeric|NO
+SpareParts|Id|uuid|NO
+SpareParts|CreatedAtUtc|timestamp with time zone|NO
+SpareParts|UpdatedAtUtc|timestamp with time zone|YES
+SpareParts|TenantId|uuid|YES
+SpareParts|Category|text|NO
+SpareParts|MinimumStockLevel|integer|NO
+SpareParts|Name|text|NO
+SpareParts|Notes|text|NO
+SpareParts|PartCode|text|NO
+SpareParts|QuantityInStock|integer|NO
+SpareParts|Status|integer|NO
+SpareParts|SupplierName|text|NO
+SpareParts|Unit|text|NO
+SpareParts|UnitPriceVnd|numeric|NO
+SpareParts|WarehouseLocation|text|NO
+TireRecords|Id|uuid|NO
+TireRecords|CreatedAtUtc|timestamp with time zone|NO
+TireRecords|UpdatedAtUtc|timestamp with time zone|YES
+TireRecords|TenantId|uuid|YES
+TireRecords|AxlePosition|text|NO
+TireRecords|InstalledAtUtc|timestamp with time zone|YES
+TireRecords|LastRotationAtUtc|timestamp with time zone|YES
+TireRecords|LicensePlate|text|NO
+TireRecords|ManufactureYear|integer|NO
+TireRecords|MinTreadDepthMm|numeric|NO
+TireRecords|NeedsReplacement|boolean|NO
+TireRecords|NextRotationDueUtc|timestamp with time zone|YES
+TireRecords|Notes|text|NO
+TireRecords|TireBrand|text|NO
+TireRecords|TireSize|text|NO
+TireRecords|TotalKmDriven|integer|NO
+TireRecords|TreadDepthMm|numeric|NO
+TireRecords|VehicleId|uuid|NO
+TrailerUnits|Id|uuid|NO
+TrailerUnits|CreatedAtUtc|timestamp with time zone|NO
+TrailerUnits|UpdatedAtUtc|timestamp with time zone|YES
+TrailerUnits|TenantId|uuid|YES
+TrailerUnits|CargoVolumeCbm|numeric|NO
+TrailerUnits|CoupledAtUtc|timestamp with time zone|YES
+TrailerUnits|DecoupledAtUtc|timestamp with time zone|YES
+TrailerUnits|IsActive|boolean|NO
+TrailerUnits|LengthM|numeric|NO
+TrailerUnits|LicensePlate|text|NO
+TrailerUnits|MaxPayloadKg|numeric|NO
+TrailerUnits|Notes|text|NO
+TrailerUnits|TractorLicensePlate|text|NO
+TrailerUnits|TractorVehicleId|uuid|YES
+TrailerUnits|TrailerType|text|NO
+TransitWarehouses|Id|uuid|NO
+TransitWarehouses|CreatedAtUtc|timestamp with time zone|NO
+TransitWarehouses|UpdatedAtUtc|timestamp with time zone|YES
+TransitWarehouses|TenantId|uuid|YES
+TransitWarehouses|Address|text|NO
+TransitWarehouses|CapacityCbm|numeric|NO
+TransitWarehouses|IsActive|boolean|NO
+TransitWarehouses|Latitude|double precision|NO
+TransitWarehouses|Longitude|double precision|NO
+TransitWarehouses|ManagerName|text|NO
+TransitWarehouses|ManagerPhone|text|NO
+TransitWarehouses|Name|text|NO
+TransitWarehouses|Province|text|NO
+TransitWarehouses|UsedCapacityCbm|numeric|NO
+TransitWarehouses|WarehouseCode|text|NO
+TransportContracts|Id|uuid|NO
+TransportContracts|CreatedAtUtc|timestamp with time zone|NO
+TransportContracts|UpdatedAtUtc|timestamp with time zone|YES
+TransportContracts|TenantId|uuid|YES
+TransportContracts|AmendmentCount|integer|NO
+TransportContracts|ApprovalId|uuid|YES
+TransportContracts|ContractCode|text|NO
+TransportContracts|CreditLimitVnd|numeric|NO
+TransportContracts|CustomerId|uuid|NO
+TransportContracts|CustomerName|text|NO
+TransportContracts|DiscountPercent|numeric|NO
+TransportContracts|EffectiveFromUtc|timestamp with time zone|NO
+TransportContracts|EffectiveToUtc|timestamp with time zone|NO
+TransportContracts|Notes|text|NO
+TransportContracts|PaymentTermDays|integer|NO
+TransportContracts|RateAmountVnd|numeric|NO
+TransportContracts|RateUnit|text|NO
+TransportContracts|SignedAtUtc|timestamp with time zone|YES
+TransportContracts|SignedByName|text|NO
+TransportContracts|Status|integer|NO
+TransportContracts|Type|integer|NO
+TransportPartners|Id|uuid|NO
+TransportPartners|CreatedAtUtc|timestamp with time zone|NO
+TransportPartners|UpdatedAtUtc|timestamp with time zone|YES
+TransportPartners|TenantId|uuid|YES
+TransportPartners|Address|text|NO
+TransportPartners|ContactName|text|NO
+TransportPartners|ContactPhone|text|NO
+TransportPartners|CreditLimitVnd|numeric|NO
+TransportPartners|DriverCount|integer|NO
+TransportPartners|Email|text|NO
+TransportPartners|IsActive|boolean|NO
+TransportPartners|Name|text|NO
+TransportPartners|Notes|text|NO
+TransportPartners|PartnerCode|text|NO
+TransportPartners|PaymentTermDays|integer|NO
+TransportPartners|Province|text|NO
+TransportPartners|TaxCode|text|NO
+TransportPartners|Type|integer|NO
+TransportPartners|VehicleCount|integer|NO
+TransportRequests|Id|uuid|NO
+TransportRequests|CreatedAtUtc|timestamp with time zone|NO
+TransportRequests|UpdatedAtUtc|timestamp with time zone|YES
+TransportRequests|TenantId|uuid|YES
+TransportRequests|CargoType|text|NO
+TransportRequests|CodAmountVnd|numeric|NO
+TransportRequests|ContactPerson|text|NO
+TransportRequests|ContactPhone|text|NO
+TransportRequests|ConvertedOrderId|uuid|YES
+TransportRequests|CreatedByUserId|text|NO
+TransportRequests|CustomerId|uuid|NO
+TransportRequests|CustomerName|text|NO
+TransportRequests|DeliveryAddress|text|NO
+TransportRequests|DeliveryLatitude|double precision|NO
+TransportRequests|DeliveryLongitude|double precision|NO
+TransportRequests|Notes|text|NO
+TransportRequests|PickupAddress|text|NO
+TransportRequests|PickupLatitude|double precision|NO
+TransportRequests|PickupLongitude|double precision|NO
+TransportRequests|QuotationId|uuid|YES
+TransportRequests|RequestCode|text|NO
+TransportRequests|RequiredDeliveryAtUtc|timestamp with time zone|YES
+TransportRequests|RequiredPickupAtUtc|timestamp with time zone|NO
+TransportRequests|RequiredVehicleType|text|NO
+TransportRequests|RequiresCod|boolean|NO
+TransportRequests|RequiresInsurance|boolean|NO
+TransportRequests|RequiresRefrigeration|boolean|NO
+TransportRequests|Status|integer|NO
+TransportRequests|VolumeCbm|numeric|NO
+TransportRequests|WeightKg|numeric|NO
+TripSettlements|Id|uuid|NO
+TripSettlements|CreatedAtUtc|timestamp with time zone|NO
+TripSettlements|UpdatedAtUtc|timestamp with time zone|YES
+TripSettlements|TenantId|uuid|YES
+TripSettlements|ApprovalId|uuid|YES
+TripSettlements|DriverId|uuid|YES
+TripSettlements|DriverLaborCostVnd|numeric|NO
+TripSettlements|DriverName|text|NO
+TripSettlements|FuelCostVnd|numeric|NO
+TripSettlements|GrossMarginPercent|numeric|NO
+TripSettlements|GrossProfitVnd|numeric|NO
+TripSettlements|LoadingCostVnd|numeric|NO
+TripSettlements|MaintenanceCostVnd|numeric|NO
+TripSettlements|Notes|text|NO
+TripSettlements|OtherCostVnd|numeric|NO
+TripSettlements|RevenueVnd|numeric|NO
+TripSettlements|SettledAtUtc|timestamp with time zone|YES
+TripSettlements|SettlementCode|text|NO
+TripSettlements|Status|integer|NO
+TripSettlements|SubcontractCostVnd|numeric|NO
+TripSettlements|TollCostVnd|numeric|NO
+TripSettlements|TotalCostVnd|numeric|NO
+TripSettlements|TripCode|text|NO
+TripSettlements|TripId|uuid|NO
+TripSettlements|VehicleId|uuid|YES
+TripSettlements|WaitingCostVnd|numeric|NO
+WarehouseTransactions|Id|uuid|NO
+WarehouseTransactions|CreatedAtUtc|timestamp with time zone|NO
+WarehouseTransactions|UpdatedAtUtc|timestamp with time zone|YES
+WarehouseTransactions|TenantId|uuid|YES
+WarehouseTransactions|Notes|text|NO
+WarehouseTransactions|OccurredAtUtc|timestamp with time zone|NO
+WarehouseTransactions|OrderId|uuid|YES
+WarehouseTransactions|PackageCount|integer|NO
+WarehouseTransactions|PerformedByUserId|text|NO
+WarehouseTransactions|TripId|uuid|YES
+WarehouseTransactions|Type|integer|NO
+WarehouseTransactions|VolumeCbm|numeric|NO
+WarehouseTransactions|WarehouseId|uuid|NO
+WarehouseTransactions|WeightKg|numeric|NO
+Waybills|Id|uuid|NO
+Waybills|CreatedAtUtc|timestamp with time zone|NO
+Waybills|UpdatedAtUtc|timestamp with time zone|YES
+Waybills|TenantId|uuid|YES
+Waybills|CargoType|text|NO
+Waybills|CodAmountVnd|numeric|NO
+Waybills|DeliveredAtUtc|timestamp with time zone|YES
+Waybills|DestinationProvince|text|NO
+Waybills|DistanceKm|numeric|NO
+Waybills|FreightAmountVnd|numeric|NO
+Waybills|IssuedAtUtc|timestamp with time zone|YES
+Waybills|Notes|text|NO
+Waybills|OrderId|uuid|YES
+Waybills|OriginProvince|text|NO
+Waybills|PackageCount|integer|NO
+Waybills|RecipientAddress|text|NO
+Waybills|RecipientName|text|NO
+Waybills|RecipientPhone|text|NO
+Waybills|SenderAddress|text|NO
+Waybills|SenderName|text|NO
+Waybills|SenderPhone|text|NO
+Waybills|SenderTaxCode|text|NO
+Waybills|Status|integer|NO
+Waybills|TotalVolumeCbm|numeric|NO
+Waybills|TotalWeightKg|numeric|NO
+Waybills|TripId|uuid|YES
+Waybills|WaybillCode|text|NO
+(422 rows)

@@ -1,314 +1,141 @@
-import React, { useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   PageHeader,
   Button,
   Badge,
-  MockDataBadge,
   Select,
   Input,
   Banner,
 } from '@vdbus/design-system';
+import {
+  pnlService,
+  type PnLSummaryDto,
+  type PnLByVehicleDto,
+  type PnLByTripDto,
+  type PnLByCustomerDto,
+  type PnLByRouteDto,
+} from '../services/apiService';
 
-export interface PnLSummaryData {
-  fromUtc: string;
-  toUtc: string;
-  freightRevenueVnd: number;
-  detentionRevenueVnd: number;
-  totalRevenueVnd: number;
-  fuelCostVnd: number;
-  tollCostVnd: number;
-  driverWageCostVnd: number;
-  maintenanceCostVnd: number;
-  totalCostVnd: number;
-  grossProfitVnd: number;
-  grossMarginPercentage: number;
-  totalTripsCompleted: number;
-  totalDistanceKm: number;
+type Dimension = 'vehicle' | 'trip' | 'customer' | 'route';
+
+/** Chuyển khoảng thời gian theo lựa chọn trong bộ lọc -> from/to ISO. */
+function resolvePeriod(range: string): { from?: string; to?: string } {
+  const now = new Date();
+
+  switch (range) {
+    case 'week': {
+      const from = new Date(now);
+      from.setDate(from.getDate() - 7);
+      return { from: from.toISOString(), to: now.toISOString() };
+    }
+    case 'month': {
+      const from = new Date(now);
+      from.setDate(from.getDate() - 30);
+      return { from: from.toISOString(), to: now.toISOString() };
+    }
+    case 'quarter': {
+      const from = new Date(now);
+      from.setMonth(from.getMonth() - 3);
+      return { from: from.toISOString(), to: now.toISOString() };
+    }
+    case 'year': {
+      const from = new Date(now);
+      from.setFullYear(from.getFullYear() - 1);
+      return { from: from.toISOString(), to: now.toISOString() };
+    }
+    default:
+      return { from: now.toISOString(), to: now.toISOString() };
+  }
 }
-
-export interface VehiclePnLItem {
-  vehicleId: string;
-  licensePlate: string;
-  makeModel: string;
-  tripCount: number;
-  totalDistanceKm: number;
-  revenueVnd: number;
-  fuelCostVnd: number;
-  tollCostVnd: number;
-  driverWageVnd: number;
-  maintenanceCostVnd: number;
-  totalCostVnd: number;
-  netProfitVnd: number;
-  marginPercentage: number;
-}
-
-export interface TripPnLItem {
-  tripId: string;
-  tripCode: string;
-  licensePlate: string;
-  driverName: string;
-  routeSummary: string;
-  completedAtUtc: string;
-  revenueVnd: number;
-  fuelCostVnd: number;
-  tollCostVnd: number;
-  driverWageVnd: number;
-  totalCostVnd: number;
-  netProfitVnd: number;
-  marginPercentage: number;
-}
-
-export interface CustomerPnLItem {
-  customerId: string;
-  customerCode: string;
-  customerName: string;
-  orderCount: number;
-  totalRevenueVnd: number;
-  allocatedCostVnd: number;
-  grossProfitVnd: number;
-  marginPercentage: number;
-}
-
-export interface RoutePnLItem {
-  routeKey: string;
-  originHub: string;
-  destinationHub: string;
-  tripCount: number;
-  avgDistanceKm: number;
-  totalRevenueVnd: number;
-  avgRevenuePerTripVnd: number;
-  totalCostVnd: number;
-  avgCostPerTripVnd: number;
-  grossProfitVnd: number;
-  marginPercentage: number;
-}
-
-const mockSummary: PnLSummaryData = {
-  fromUtc: '2026-10-01T00:00:00Z',
-  toUtc: '2026-10-31T23:59:59Z',
-  freightRevenueVnd: 485000000,
-  detentionRevenueVnd: 18500000,
-  totalRevenueVnd: 503500000,
-  fuelCostVnd: 162400000,
-  tollCostVnd: 46800000,
-  driverWageCostVnd: 98000000,
-  maintenanceCostVnd: 34200000,
-  totalCostVnd: 341400000,
-  grossProfitVnd: 162100000,
-  grossMarginPercentage: 32.2,
-  totalTripsCompleted: 78,
-  totalDistanceKm: 42150,
-};
-
-const mockVehiclePnL: VehiclePnLItem[] = [
-  {
-    vehicleId: 'v-1',
-    licensePlate: '43C-189.24',
-    makeModel: 'Hino 500 FG8JJ7A (8.5T)',
-    tripCount: 16,
-    totalDistanceKm: 8420,
-    revenueVnd: 98500000,
-    fuelCostVnd: 31200000,
-    tollCostVnd: 9400000,
-    driverWageVnd: 19200000,
-    maintenanceCostVnd: 4500000,
-    totalCostVnd: 64300000,
-    netProfitVnd: 34200000,
-    marginPercentage: 34.7,
-  },
-  {
-    vehicleId: 'v-2',
-    licensePlate: '43H-012.88',
-    makeModel: 'Isuzu GIGA 6x2 (15T)',
-    tripCount: 14,
-    totalDistanceKm: 9800,
-    revenueVnd: 145000000,
-    fuelCostVnd: 48500000,
-    tollCostVnd: 14200000,
-    driverWageVnd: 28000000,
-    maintenanceCostVnd: 11200000,
-    totalCostVnd: 101900000,
-    netProfitVnd: 43100000,
-    marginPercentage: 29.7,
-  },
-  {
-    vehicleId: 'v-3',
-    licensePlate: '29H-882.11',
-    makeModel: 'Hyundai HD320 4 chân (18T)',
-    tripCount: 12,
-    totalDistanceKm: 8900,
-    revenueVnd: 132000000,
-    fuelCostVnd: 44200000,
-    tollCostVnd: 12800000,
-    driverWageVnd: 24000000,
-    maintenanceCostVnd: 8500000,
-    totalCostVnd: 89500000,
-    netProfitVnd: 42500000,
-    marginPercentage: 32.2,
-  },
-  {
-    vehicleId: 'v-4',
-    licensePlate: '50H-918.44',
-    makeModel: 'Thaco Auman C160 (9T)',
-    tripCount: 18,
-    totalDistanceKm: 7600,
-    revenueVnd: 72000000,
-    fuelCostVnd: 23500000,
-    tollCostVnd: 6800000,
-    driverWageVnd: 15600000,
-    maintenanceCostVnd: 6000000,
-    totalCostVnd: 51900000,
-    netProfitVnd: 20100000,
-    marginPercentage: 27.9,
-  },
-  {
-    vehicleId: 'v-5',
-    licensePlate: '43C-221.90',
-    makeModel: 'Kia K250 (2.4T Đô thị)',
-    tripCount: 18,
-    totalDistanceKm: 7430,
-    revenueVnd: 56000000,
-    fuelCostVnd: 15000000,
-    tollCostVnd: 3600000,
-    driverWageVnd: 11200000,
-    maintenanceCostVnd: 4000000,
-    totalCostVnd: 33800000,
-    netProfitVnd: 22200000,
-    marginPercentage: 39.6,
-  },
-];
-
-const mockTripPnL: TripPnLItem[] = [
-  {
-    tripId: 'trip-101',
-    tripCode: 'CH-202610-001',
-    licensePlate: '43C-189.24',
-    driverName: 'Nguyen Van Hai',
-    routeSummary: 'Kho Hòa Cầm -> KCN Chu Lai',
-    completedAtUtc: '2026-10-22T14:30:00Z',
-    revenueVnd: 6800000,
-    fuelCostVnd: 2150000,
-    tollCostVnd: 560000,
-    driverWageVnd: 1200000,
-    totalCostVnd: 3910000,
-    netProfitVnd: 2890000,
-    marginPercentage: 42.5,
-  },
-  {
-    tripId: 'trip-102',
-    tripCode: 'CH-202610-002',
-    licensePlate: '43H-012.88',
-    driverName: 'Tran Dinh Trong',
-    routeSummary: 'Đà Nẵng -> KCN Dung Quất -> Quy Nhơn',
-    completedAtUtc: '2026-10-23T18:00:00Z',
-    revenueVnd: 14200000,
-    fuelCostVnd: 4600000,
-    tollCostVnd: 1400000,
-    driverWageVnd: 2600000,
-    totalCostVnd: 8600000,
-    netProfitVnd: 5600000,
-    marginPercentage: 39.4,
-  },
-  {
-    tripId: 'trip-103',
-    tripCode: 'CH-202610-003',
-    licensePlate: '29H-882.11',
-    driverName: 'Le Van Minh',
-    routeSummary: 'Hà Nội -> Thanh Hóa -> Vinh',
-    completedAtUtc: '2026-10-24T11:20:00Z',
-    revenueVnd: 12500000,
-    fuelCostVnd: 4100000,
-    tollCostVnd: 1100000,
-    driverWageVnd: 2200000,
-    totalCostVnd: 7400000,
-    netProfitVnd: 5100000,
-    marginPercentage: 40.8,
-  },
-];
-
-const mockCustomerPnL: CustomerPnLItem[] = [
-  {
-    customerId: 'cust-1',
-    customerCode: 'KH-MASAN',
-    customerName: 'Masan Consumer Miền Trung',
-    orderCount: 32,
-    totalRevenueVnd: 198000000,
-    allocatedCostVnd: 132000000,
-    grossProfitVnd: 66000000,
-    marginPercentage: 33.3,
-  },
-  {
-    customerId: 'cust-2',
-    customerCode: 'KH-VINAMILK',
-    customerName: 'Vinamilk Logistics Da Nang',
-    orderCount: 26,
-    totalRevenueVnd: 165000000,
-    allocatedCostVnd: 109000000,
-    grossProfitVnd: 56000000,
-    marginPercentage: 33.9,
-  },
-  {
-    customerId: 'cust-3',
-    customerCode: 'KH-ACECOOK',
-    customerName: 'Acecook Việt Nam Chi nhánh Đà Nẵng',
-    orderCount: 20,
-    totalRevenueVnd: 140500000,
-    allocatedCostVnd: 100400000,
-    grossProfitVnd: 40100000,
-    marginPercentage: 28.5,
-  },
-];
-
-const mockRoutePnL: RoutePnLItem[] = [
-  {
-    routeKey: 'DAD-CHULAI',
-    originHub: 'Đà Nẵng (Hòa Cầm)',
-    destinationHub: 'Quảng Nam (KCN Chu Lai)',
-    tripCount: 28,
-    avgDistanceKm: 95,
-    totalRevenueVnd: 154000000,
-    avgRevenuePerTripVnd: 5500000,
-    totalCostVnd: 98000000,
-    avgCostPerTripVnd: 3500000,
-    grossProfitVnd: 56000000,
-    marginPercentage: 36.4,
-  },
-  {
-    routeKey: 'DAD-DUNGQUAT',
-    originHub: 'Đà Nẵng (Hòa Cầm)',
-    destinationHub: 'Quảng Ngãi (KCN Dung Quất)',
-    tripCount: 24,
-    avgDistanceKm: 145,
-    totalRevenueVnd: 182000000,
-    avgRevenuePerTripVnd: 7583000,
-    totalCostVnd: 122000000,
-    avgCostPerTripVnd: 5083000,
-    grossProfitVnd: 60000000,
-    marginPercentage: 33.0,
-  },
-  {
-    routeKey: 'HAN-VINH',
-    originHub: 'Hà Nội (Gia Lâm)',
-    destinationHub: 'Nghệ An (TP. Vinh)',
-    tripCount: 26,
-    avgDistanceKm: 310,
-    totalRevenueVnd: 167500000,
-    avgRevenuePerTripVnd: 6442000,
-    totalCostVnd: 121400000,
-    avgCostPerTripVnd: 4669000,
-    grossProfitVnd: 46100000,
-    marginPercentage: 27.5,
-  },
-];
 
 export const PnLPage: React.FC = () => {
-  const [activeDimension, setActiveDimension] = useState<'vehicle' | 'trip' | 'customer' | 'route'>('vehicle');
+  const [activeDimension, setActiveDimension] = useState<Dimension>('vehicle');
   const [searchTerm, setSearchTerm] = useState('');
   const [dateRange, setDateRange] = useState('month');
 
-  const formatVnd = (val: number) => {
-    return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
-  };
+  const [summary, setSummary] = useState<PnLSummaryDto | null>(null);
+  const [byVehicle, setByVehicle] = useState<PnLByVehicleDto[]>([]);
+  const [byTrip, setByTrip] = useState<PnLByTripDto[]>([]);
+  const [byCustomer, setByCustomer] = useState<PnLByCustomerDto[]>([]);
+  const [byRoute, setByRoute] = useState<PnLByRouteDto[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const formatVnd = useCallback(
+    (val: number) =>
+      new Intl.NumberFormat('vi-VN', {
+        style: 'currency',
+        currency: 'VND',
+      }).format(val ?? 0),
+    []
+  );
+
+  /** Tải toàn bộ số liệu P&L theo kỳ đã chọn. */
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const period = resolvePeriod(dateRange);
+    try {
+      const [s, v, t, c, r] = await Promise.all([
+        pnlService.getSummary(period.from, period.to),
+        pnlService.getByVehicle(period.from, period.to),
+        pnlService.getByTrip(period.from, period.to),
+        pnlService.getByCustomer(period.from, period.to),
+        pnlService.getByRoute(period.from, period.to),
+      ]);
+      setSummary(s);
+      setByVehicle(v ?? []);
+      setByTrip(t ?? []);
+      setByCustomer(c ?? []);
+      setByRoute(r ?? []);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Không tải được số liệu lãi lỗ. Vui lòng thử lại.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [dateRange]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const filteredVehicles = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return byVehicle.filter(
+      v =>
+        v.licensePlate.toLowerCase().includes(term) ||
+        v.makeModel.toLowerCase().includes(term)
+    );
+  }, [byVehicle, searchTerm]);
+
+  const filteredCustomers = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return byCustomer.filter(
+      c =>
+        c.customerName.toLowerCase().includes(term) ||
+        c.customerCode.toLowerCase().includes(term)
+    );
+  }, [byCustomer, searchTerm]);
+
+  const filteredTrips = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return byTrip.filter(
+      t =>
+        t.tripCode.toLowerCase().includes(term) ||
+        t.vehiclePlate.toLowerCase().includes(term) ||
+        t.driverName.toLowerCase().includes(term)
+    );
+  }, [byTrip, searchTerm]);
+
+  const filteredRoutes = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return byRoute.filter(r => r.routeName.toLowerCase().includes(term));
+  }, [byRoute, searchTerm]);
 
   const handleExportCsv = () => {
     const filename = `VDBus_PnL_Report_${activeDimension}_${new Date().toISOString().slice(0, 10)}.csv`;
@@ -316,23 +143,23 @@ export const PnLPage: React.FC = () => {
 
     if (activeDimension === 'vehicle') {
       content += 'BienSo,DongXe,SoChuyen,QuangDuongKm,DoanhThuVND,NhienLieuVND,PhiBOTVND,LuongVND,BaoDuongVND,TongChiPhiVND,LoiNhuanRongVND,BienLaiPercent\n';
-      mockVehiclePnL.forEach(v => {
+      filteredVehicles.forEach(v => {
         content += `${v.licensePlate},"${v.makeModel}",${v.tripCount},${v.totalDistanceKm},${v.revenueVnd},${v.fuelCostVnd},${v.tollCostVnd},${v.driverWageVnd},${v.maintenanceCostVnd},${v.totalCostVnd},${v.netProfitVnd},${v.marginPercentage}%\n`;
       });
     } else if (activeDimension === 'customer') {
       content += 'MaKhachHang,TenKhachHang,SoDonHang,TongDoanhThuVND,ChiPhiPhanBoVND,LoiNhuanGopVND,BienLaiPercent\n';
-      mockCustomerPnL.forEach(c => {
-        content += `${c.customerCode},"${c.customerName}",${c.orderCount},${c.totalRevenueVnd},${c.allocatedCostVnd},${c.grossProfitVnd},${c.marginPercentage}%\n`;
+      filteredCustomers.forEach(c => {
+        content += `${c.customerCode},"${c.customerName}",${c.totalOrders},${c.totalRevenueVnd},${c.estimatedDirectCostVnd},${c.netProfitVnd},${c.marginPercentage}%\n`;
       });
     } else if (activeDimension === 'trip') {
-      content += 'MaChuyen,BienSo,TaiXe,LoTrinh,DoanhThuVND,ChiPhiVND,LoiNhuanRongVND,BienLaiPercent\n';
-      mockTripPnL.forEach(t => {
-        content += `${t.tripCode},${t.licensePlate},"${t.driverName}","${t.routeSummary}",${t.revenueVnd},${t.totalCostVnd},${t.netProfitVnd},${t.marginPercentage}%\n`;
+      content += 'MaChuyen,BienSo,TaiXe,QuangDuongKm,DoanhThuVND,ChiPhiVND,LoiNhuanRongVND,BienLaiPercent\n';
+      filteredTrips.forEach(t => {
+        content += `${t.tripCode},${t.vehiclePlate},"${t.driverName}",${t.distanceKm},${t.revenueVnd},${t.totalCostVnd},${t.netProfitVnd},${t.marginPercentage}%\n`;
       });
     } else {
-      content += 'MaTuyen,DiemDi,DiemDen,SoChuyen,QuangDuongTBKm,DoanhThuTBVND,ChiPhiTBVND,LoiNhuanGopVND,BienLaiPercent\n';
-      mockRoutePnL.forEach(r => {
-        content += `${r.routeKey},"${r.originHub}","${r.destinationHub}",${r.tripCount},${r.avgDistanceKm},${r.avgRevenuePerTripVnd},${r.avgCostPerTripVnd},${r.grossProfitVnd},${r.marginPercentage}%\n`;
+      content += 'Tuyen,SoChuyen,QuangDuongKm,DoanhThuVND,ChiPhiVND,LoiNhuanGopVND,BienLaiPercent\n';
+      filteredRoutes.forEach(r => {
+        content += `"${r.routeName}",${r.totalTrips},${r.totalDistanceKm},${r.revenueVnd},${r.totalCostVnd},${r.netProfitVnd},${r.marginPercentage}%\n`;
       });
     }
 
@@ -345,35 +172,28 @@ export const PnLPage: React.FC = () => {
     document.body.removeChild(link);
   };
 
-  const filteredVehicles = useMemo(() => {
-    return mockVehiclePnL.filter(v =>
-      v.licensePlate.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      v.makeModel.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [searchTerm]);
+  const revenue = summary?.totalRevenueVnd ?? 0;
+  const totalCost = summary?.totalCostVnd ?? 0;
+  const grossProfit = summary?.grossProfitVnd ?? 0;
+  const margin = summary?.grossMarginPercentage ?? 0;
+  const fuelShare =
+    totalCost > 0
+      ? Math.round(((summary?.fuelCostVnd ?? 0) / totalCost) * 1000) / 10
+      : 0;
 
-  const filteredCustomers = useMemo(() => {
-    return mockCustomerPnL.filter(c =>
-      c.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.customerCode.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [searchTerm]);
+  const dimensionCounts = {
+    vehicle: byVehicle.length,
+    trip: byTrip.length,
+    customer: byCustomer.length,
+    route: byRoute.length,
+  };
 
-  const filteredTrips = useMemo(() => {
-    return mockTripPnL.filter(t =>
-      t.tripCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.licensePlate.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.driverName.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [searchTerm]);
-
-  const filteredRoutes = useMemo(() => {
-    return mockRoutePnL.filter(r =>
-      r.originHub.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      r.destinationHub.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      r.routeKey.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [searchTerm]);
+  const hasNoData =
+    !loading &&
+    filteredVehicles.length === 0 &&
+    filteredTrips.length === 0 &&
+    filteredCustomers.length === 0 &&
+    filteredRoutes.length === 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--vdbus-space-4)' }}>
@@ -382,13 +202,18 @@ export const PnLPage: React.FC = () => {
         subtitle="Hệ thống tính toán lợi nhuận thời gian thực đối chiếu Doanh thu cước & Chi phí vận hành trực tiếp"
         actions={
           <div style={{ display: 'flex', gap: 'var(--vdbus-space-2)', alignItems: 'center' }}>
-            <MockDataBadge />
-            <Button variant="secondary" onClick={handleExportCsv}>
+            <Button variant="secondary" onClick={handleExportCsv} disabled={loading}>
               Xuất tệp CSV / Excel
             </Button>
           </div>
         }
       />
+
+      {error && (
+        <Banner variant="error" title="Không tải được dữ liệu P&L">
+          {error}
+        </Banner>
+      )}
 
       {/* Filter and Period Selection */}
       <div
@@ -413,9 +238,9 @@ export const PnLPage: React.FC = () => {
             onChange={e => setDateRange(e.target.value)}
             options={[
               { value: 'week', label: '7 ngày gần nhất' },
-              { value: 'month', label: '30 ngày gần nhất (Tháng 10/2026)' },
-              { value: 'quarter', label: 'Quý 4/2026' },
-              { value: 'year', label: 'Năm tài chính 2026' },
+              { value: 'month', label: '30 ngày gần nhất' },
+              { value: 'quarter', label: 'Quý gần nhất' },
+              { value: 'year', label: 'Năm tài chính gần nhất' },
             ]}
           />
         </div>
@@ -449,10 +274,10 @@ export const PnLPage: React.FC = () => {
             Tổng Doanh thu gộp
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xl)', fontWeight: 700, color: 'var(--vdbus-color-text-primary)' }}>
-            {formatVnd(mockSummary.totalRevenueVnd)}
+            {formatVnd(revenue)}
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: 'var(--vdbus-space-1)' }}>
-            Gồm {formatVnd(mockSummary.detentionRevenueVnd)} phí lưu ca/neo bãi
+            Gồm {formatVnd(summary?.detentionRevenueVnd ?? 0)} phí lưu ca/neo bãi
           </div>
         </div>
 
@@ -468,10 +293,10 @@ export const PnLPage: React.FC = () => {
             Tổng Chi phí trực tiếp
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xl)', fontWeight: 700, color: 'var(--vdbus-color-error-text)' }}>
-            {formatVnd(mockSummary.totalCostVnd)}
+            {formatVnd(totalCost)}
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: 'var(--vdbus-space-1)' }}>
-            Xăng dầu: {formatVnd(mockSummary.fuelCostVnd)} (47.5%)
+            Xăng dầu: {formatVnd(summary?.fuelCostVnd ?? 0)} ({fuelShare}%)
           </div>
         </div>
 
@@ -487,10 +312,10 @@ export const PnLPage: React.FC = () => {
             Lợi nhuận gộp (Gross Profit)
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xl)', fontWeight: 700, color: 'var(--vdbus-color-success-text)' }}>
-            {formatVnd(mockSummary.grossProfitVnd)}
+            {formatVnd(grossProfit)}
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: 'var(--vdbus-space-1)' }}>
-            Biên lợi nhuận gộp: <strong>{mockSummary.grossMarginPercentage}%</strong>
+            Biên lợi nhuận gộp: <strong>{margin}%</strong>
           </div>
         </div>
 
@@ -506,10 +331,10 @@ export const PnLPage: React.FC = () => {
             Sản lượng vận tải
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xl)', fontWeight: 700, color: 'var(--vdbus-color-text-primary)' }}>
-            {mockSummary.totalTripsCompleted} chuyến xe
+            {summary?.totalTripsCompleted ?? 0} chuyến xe
           </div>
           <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: 'var(--vdbus-space-1)' }}>
-            Tổng cự ly: {mockSummary.totalDistanceKm.toLocaleString()} km
+            Tổng cự ly: {(summary?.totalDistanceKm ?? 0).toLocaleString()} km
           </div>
         </div>
       </div>
@@ -528,24 +353,24 @@ export const PnLPage: React.FC = () => {
       >
         <div>
           <span style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>Nhiên liệu:</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(mockSummary.fuelCostVnd)}</div>
+          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(summary?.fuelCostVnd ?? 0)}</div>
         </div>
         <div>
           <span style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>Phí trạm BOT (VETC):</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(mockSummary.tollCostVnd)}</div>
+          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(summary?.tollCostVnd ?? 0)}</div>
         </div>
         <div>
           <span style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>Lương chuyến tài xế:</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(mockSummary.driverWageCostVnd)}</div>
+          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(summary?.driverWageCostVnd ?? 0)}</div>
         </div>
         <div>
           <span style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>Bảo dưỡng định kỳ:</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(mockSummary.maintenanceCostVnd)}</div>
+          <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600 }}>{formatVnd(summary?.maintenanceCostVnd ?? 0)}</div>
         </div>
       </div>
 
       {/* Dimension Switcher Tabs */}
-      <div style={{ display: 'flex', gap: 'var(--vdbus-space-2)', borderBottom: '1px solid var(--vdbus-color-border-subtle)', paddingBottom: 'var(--vdbus-space-2)' }}>
+      <div style={{ display: 'flex', gap: 'var(--vdbus-space-2)', borderBottom: '1px solid var(--vdbus-color-border-subtle)', paddingBottom: 'var(--vdbus-space-2)', flexWrap: 'wrap' }}>
         <button
           onClick={() => setActiveDimension('vehicle')}
           style={{
@@ -559,7 +384,7 @@ export const PnLPage: React.FC = () => {
             fontSize: 'var(--vdbus-font-size-sm)',
           }}
         >
-          Theo Phương tiện ({mockVehiclePnL.length})
+          Theo Phương tiện ({dimensionCounts.vehicle})
         </button>
         <button
           onClick={() => setActiveDimension('trip')}
@@ -574,7 +399,7 @@ export const PnLPage: React.FC = () => {
             fontSize: 'var(--vdbus-font-size-sm)',
           }}
         >
-          Theo Chuyến xe ({mockTripPnL.length})
+          Theo Chuyến xe ({dimensionCounts.trip})
         </button>
         <button
           onClick={() => setActiveDimension('customer')}
@@ -589,7 +414,7 @@ export const PnLPage: React.FC = () => {
             fontSize: 'var(--vdbus-font-size-sm)',
           }}
         >
-          Theo Khách hàng ({mockCustomerPnL.length})
+          Theo Khách hàng ({dimensionCounts.customer})
         </button>
         <button
           onClick={() => setActiveDimension('route')}
@@ -604,7 +429,7 @@ export const PnLPage: React.FC = () => {
             fontSize: 'var(--vdbus-font-size-sm)',
           }}
         >
-          Theo Tuyến đường ({mockRoutePnL.length})
+          Theo Tuyến đường ({dimensionCounts.route})
         </button>
       </div>
 
@@ -669,7 +494,7 @@ export const PnLPage: React.FC = () => {
                 <th style={{ padding: 'var(--vdbus-space-3)' }}>Mã chuyến</th>
                 <th style={{ padding: 'var(--vdbus-space-3)' }}>Biển số</th>
                 <th style={{ padding: 'var(--vdbus-space-3)' }}>Tài xế</th>
-                <th style={{ padding: 'var(--vdbus-space-3)' }}>Lộ trình tóm tắt</th>
+                <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Quãng đường</th>
                 <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Doanh thu</th>
                 <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Nhiên liệu</th>
                 <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Phí BOT</th>
@@ -683,9 +508,9 @@ export const PnLPage: React.FC = () => {
               {filteredTrips.map(t => (
                 <tr key={t.tripId} style={{ borderBottom: '1px solid var(--vdbus-color-border-subtle)' }}>
                   <td style={{ padding: 'var(--vdbus-space-3)', fontWeight: 600 }}>{t.tripCode}</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)' }}>{t.licensePlate}</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)' }}>{t.vehiclePlate}</td>
                   <td style={{ padding: 'var(--vdbus-space-3)', color: 'var(--vdbus-color-text-secondary)' }}>{t.driverName}</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)' }}>{t.routeSummary}</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{t.distanceKm.toLocaleString()} km</td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', fontWeight: 600 }}>{formatVnd(t.revenueVnd)}</td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{formatVnd(t.fuelCostVnd)}</td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{formatVnd(t.tollCostVnd)}</td>
@@ -723,11 +548,11 @@ export const PnLPage: React.FC = () => {
                 <tr key={c.customerId} style={{ borderBottom: '1px solid var(--vdbus-color-border-subtle)' }}>
                   <td style={{ padding: 'var(--vdbus-space-3)', fontWeight: 600 }}>{c.customerCode}</td>
                   <td style={{ padding: 'var(--vdbus-space-3)' }}>{c.customerName}</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{c.orderCount} đơn</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{c.totalOrders} đơn</td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', fontWeight: 600 }}>{formatVnd(c.totalRevenueVnd)}</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', color: 'var(--vdbus-color-error-text)' }}>{formatVnd(c.allocatedCostVnd)}</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', color: 'var(--vdbus-color-error-text)' }}>{formatVnd(c.estimatedDirectCostVnd)}</td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', fontWeight: 700, color: 'var(--vdbus-color-success-text)' }}>
-                    {formatVnd(c.grossProfitVnd)}
+                    {formatVnd(c.netProfitVnd)}
                   </td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'center' }}>
                     <Badge variant={c.marginPercentage >= 30 ? 'success' : 'neutral'}>
@@ -746,28 +571,23 @@ export const PnLPage: React.FC = () => {
               <tr style={{ borderBottom: '1px solid var(--vdbus-color-border-default)', backgroundColor: 'var(--vdbus-color-bg-subtle)' }}>
                 <th style={{ padding: 'var(--vdbus-space-3)' }}>Tuyến vận tải</th>
                 <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Số chuyến</th>
-                <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Cự ly TB</th>
+                <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Tổng quãng đường</th>
                 <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Tổng Doanh thu</th>
-                <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>DT trung bình / chuyến</th>
-                <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Chi phí TB / chuyến</th>
+                <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Tổng chi phí</th>
                 <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>Lợi nhuận gộp tuyến</th>
                 <th style={{ padding: 'var(--vdbus-space-3)', textAlign: 'center' }}>Biên lãi</th>
               </tr>
             </thead>
             <tbody>
               {filteredRoutes.map(r => (
-                <tr key={r.routeKey} style={{ borderBottom: '1px solid var(--vdbus-color-border-subtle)' }}>
-                  <td style={{ padding: 'var(--vdbus-space-3)' }}>
-                    <div style={{ fontWeight: 600 }}>{r.originHub} → {r.destinationHub}</div>
-                    <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>Mã: {r.routeKey}</div>
-                  </td>
-                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{r.tripCount}</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{r.avgDistanceKm} km</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', fontWeight: 600 }}>{formatVnd(r.totalRevenueVnd)}</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{formatVnd(r.avgRevenuePerTripVnd)}</td>
-                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', color: 'var(--vdbus-color-error-text)' }}>{formatVnd(r.avgCostPerTripVnd)}</td>
+                <tr key={r.routeName} style={{ borderBottom: '1px solid var(--vdbus-color-border-subtle)' }}>
+                  <td style={{ padding: 'var(--vdbus-space-3)', fontWeight: 600 }}>{r.routeName}</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{r.totalTrips}</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right' }}>{r.totalDistanceKm.toLocaleString()} km</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', fontWeight: 600 }}>{formatVnd(r.revenueVnd)}</td>
+                  <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', color: 'var(--vdbus-color-error-text)' }}>{formatVnd(r.totalCostVnd)}</td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'right', fontWeight: 700, color: 'var(--vdbus-color-success-text)' }}>
-                    {formatVnd(r.grossProfitVnd)}
+                    {formatVnd(r.netProfitVnd)}
                   </td>
                   <td style={{ padding: 'var(--vdbus-space-3)', textAlign: 'center' }}>
                     <Badge variant={r.marginPercentage >= 30 ? 'success' : 'neutral'}>
@@ -778,6 +598,12 @@ export const PnLPage: React.FC = () => {
               ))}
             </tbody>
           </table>
+        )}
+
+        {hasNoData && (
+          <div style={{ padding: 'var(--vdbus-space-8)', textAlign: 'center', color: 'var(--vdbus-color-text-muted)' }}>
+            Không có dữ liệu P&L trong kỳ đã chọn.
+          </div>
         )}
       </div>
 

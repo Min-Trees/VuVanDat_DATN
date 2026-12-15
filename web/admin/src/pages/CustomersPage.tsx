@@ -29,49 +29,10 @@ export interface CustomerItem {
   isActive: boolean;
 }
 
-const fallbackCustomers: CustomerItem[] = [
-  {
-    id: 'c1111111-1111-1111-1111-111111111111',
-    name: 'Công ty Cổ phần Sữa Việt Nam (Vinamilk Chi nhánh ĐN)',
-    taxCode: '0300588569',
-    contactPerson: 'Nguyễn Văn Hùng',
-    phoneNumber: '0905123456',
-    email: 'hung.nv@vinamilk-mock.vn',
-    address: 'KCN Hòa Khánh, Liên Chiểu, Đà Nẵng',
-    creditLimitVnd: 500000000,
-    paymentTermDays: 30,
-    isActive: true,
-  },
-  {
-    id: 'c2222222-2222-2222-2222-222222222222',
-    name: 'Tập đoàn Thép Hòa Phát (Dung Quất)',
-    taxCode: '0102774390',
-    contactPerson: 'Trần Đình Trọng',
-    phoneNumber: '0912345678',
-    email: 'trong.td@hoaphat-mock.vn',
-    address: 'KKT Dung Quất, Bình Sơn, Quảng Ngãi',
-    creditLimitVnd: 1200000000,
-    paymentTermDays: 45,
-    isActive: true,
-  },
-  {
-    id: 'c3333333-3333-3333-3333-333333333333',
-    name: 'Công ty TNHH May Mặc Dệt Kim Viễn Đông',
-    taxCode: '0401889922',
-    contactPerson: 'Lê Thị Mai',
-    phoneNumber: '0988776655',
-    email: 'mai.lt@viendongtextile-mock.vn',
-    address: 'KCN Điện Nam - Điện Ngọc, Quảng Nam',
-    creditLimitVnd: 300000000,
-    paymentTermDays: 15,
-    isActive: true,
-  },
-];
-
 export const CustomersPage: React.FC = () => {
   const { formatCurrencyVnd } = useI18n();
   const { addToast } = useToast();
-  const [customers, setCustomers] = useState<CustomerItem[]>(fallbackCustomers);
+  const [customers, setCustomers] = useState<CustomerItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -93,11 +54,11 @@ export const CustomersPage: React.FC = () => {
     setIsLoading(true);
     try {
       const res = await apiClient.get<CustomerItem[]>('/customers');
-      if (Array.isArray(res.data) && res.data.length > 0) {
+      if (Array.isArray(res.data)) {
         setCustomers(res.data);
       }
     } catch {
-      // Dùng dữ liệu khởi tạo khi đang ngắt kết nối
+      addToast('Không kết nối được máy chủ — đang dùng danh sách khách hàng tạm.', 'warning');
     } finally {
       setIsLoading(false);
     }
@@ -168,21 +129,12 @@ export const CustomersPage: React.FC = () => {
         );
         addToast('Cập nhật thông tin khách hàng thành công.', 'success');
       } else {
-        // Tạo mới
-        const newRecord: CustomerItem = {
-          id: `c-local-${Date.now()}`,
-          ...formData,
-          isActive: true,
-        };
-        try {
-          const res = await apiClient.post<CustomerItem>('/customers', formData);
-          if (res.data?.id) {
-            newRecord.id = res.data.id;
-          }
-        } catch {
-          // Lưu local state nếu API chưa kết nối
+        const res = await apiClient.post<CustomerItem>('/customers', formData);
+        if (res.data?.id) {
+          setCustomers((prev) => [res.data, ...prev]);
+        } else {
+          await fetchCustomers();
         }
-        setCustomers((prev) => [newRecord, ...prev]);
         addToast('Thêm khách hàng mới thành công.', 'success');
       }
       setIsModalOpen(false);

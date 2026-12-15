@@ -42,14 +42,17 @@ public class FuelController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<FuelRecord>>> GetFuelRecords(
+    public async Task<ActionResult<IReadOnlyList<FuelRecordDto>>> GetFuelRecords(
         [FromQuery] Guid? vehicleId,
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         [FromQuery] bool? onlyAnomalies,
         CancellationToken ct)
     {
-        var query = _context.FuelRecords.AsNoTracking();
+        var query = _context.FuelRecords
+            .Include(r => r.Vehicle)
+            .Include(r => r.Driver)
+            .AsNoTracking();
 
         if (vehicleId.HasValue)
         {
@@ -74,6 +77,27 @@ public class FuelController : ControllerBase
         var records = await query
             .OrderByDescending(r => r.PurchasedAtUtc)
             .Take(100)
+            .Select(r => new FuelRecordDto
+            {
+                Id = r.Id,
+                VehicleId = r.VehicleId,
+                VehiclePlate = r.Vehicle != null ? r.Vehicle.LicensePlate : string.Empty,
+                DriverId = r.DriverId,
+                DriverName = r.Driver != null ? r.Driver.FullName : string.Empty,
+                TripId = r.TripId,
+                OdometerKm = r.OdometerKm,
+                FuelLitre = r.FuelLitre,
+                UnitPriceVnd = r.UnitPriceVnd,
+                TotalAmountVnd = r.TotalAmountVnd,
+                StationName = r.StationName,
+                SensorLitreBeforeRefuel = r.SensorLitreBeforeRefuel,
+                SensorLitreAfterRefuel = r.SensorLitreAfterRefuel,
+                AbnormalityScore = r.AbnormalityScore,
+                AbnormalityReason = r.AbnormalityReason,
+                ConfidenceRating = r.ConfidenceRating,
+                PurchasedAtUtc = r.PurchasedAtUtc,
+                IsSimulated = r.IsSimulated
+            })
             .ToListAsync(ct);
 
         return Ok(records);

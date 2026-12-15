@@ -1792,8 +1792,9 @@ export const safetyService = {
     payload: Partial<TripRiskAssessment>
   ): Promise<TripRiskAssessment> {
     const { data } = await apiClient.post<TripRiskAssessment>(
-      `/safety/risk-assessments/${tripId}`,
-      payload
+      '/safety/risk-assessments',
+      payload,
+      { params: { tripId } }
     );
     return data;
   },
@@ -2539,7 +2540,7 @@ export const adminService = {
     return data;
   },
   async toggleBusinessRule(id: string): Promise<BusinessRule> {
-    const { data } = await apiClient.post<BusinessRule>(`/admin/business-rules/${id}/toggle`);
+    const { data } = await apiClient.put<BusinessRule>(`/admin/business-rules/${id}/toggle`);
     return data;
   },
 

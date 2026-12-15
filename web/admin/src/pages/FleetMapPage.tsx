@@ -20,6 +20,20 @@ import {
   IconAlertTriangle,
 } from '@vdbus/design-system';
 import { apiClient } from '../services/apiClient';
+import { telematicsService } from '../services/apiService';
+
+function getTenantIdFromToken(): string {
+  try {
+    const token = localStorage.getItem('vdbus_access_token');
+    if (!token) return 'a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0';
+    const payloadPart = token.split('.')[1];
+    if (!payloadPart) return 'a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0';
+    const json = JSON.parse(atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/')));
+    return json.tenant_id || 'a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0';
+  } catch {
+    return 'a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0';
+  }
+}
 
 export interface VehicleTelemetryItem {
   id: string;
@@ -273,27 +287,66 @@ export const FleetMapPage: React.FC = () => {
 
     connection.on('ReceiveTelemetryUpdate', (telemetry: any) => {
       if (!isMounted) return;
+      if (telemetry.latitude == null || telemetry.longitude == null) return;
       setLastPingTime(new Date());
-      setVehicles((prev) =>
-        prev.map((v) => {
-          if (v.licensePlate.toUpperCase() === telemetry.licensePlate?.toUpperCase() || v.id === telemetry.vehicleId) {
-            return {
-              ...v,
-              latitude: telemetry.latitude ?? v.latitude,
-              longitude: telemetry.longitude ?? v.longitude,
-              speedKmh: telemetry.speedKmh ?? v.speedKmh,
-              headingDegrees: telemetry.headingDegrees ?? v.headingDegrees,
-              temperatureCelsius: telemetry.temperatureCelsius ?? v.temperatureCelsius,
-              humidityPercentage: telemetry.humidityPercentage ?? v.humidityPercentage,
-              fuelLevelPercentage: telemetry.fuelLevelPercentage ?? v.fuelLevelPercentage,
-              isDoorOpen: telemetry.isDoorOpen ?? v.isDoorOpen,
-              status: (telemetry.speedKmh ?? v.speedKmh) > 2 ? 'Moving' : 'Stopped',
-              lastUpdatedUtc: telemetry.recordedAtUtc || new Date().toISOString(),
-            };
-          }
-          return v;
-        })
-      );
+      setVehicles((prev) => {
+        const idx = prev.findIndex(
+          (v) =>
+            v.id === telemetry.vehicleId ||
+            (telemetry.licensePlate &&
+              v.licensePlate.toUpperCase() === String(telemetry.licensePlate).toUpperCase())
+        );
+        if (idx === -1) {
+          // Xe chua co trong danh sach DB (vd chua load xong fetchLiveFleet):
+          // van dua len ban do thay vi bo qua tin realtime.
+          const created: VehicleTelemetryItem = {
+            id: telemetry.vehicleId || `live-${telemetry.licensePlate ?? 'unknown'}`,
+            licensePlate: telemetry.licensePlate || 'Chưa rõ biển số',
+            vehicleType: 'DryBox',
+            makeModel: 'Phương tiện GPS realtime',
+            driverName: 'Tài xế VDBus',
+            latitude: telemetry.latitude,
+            longitude: telemetry.longitude,
+            speedKmh: telemetry.speedKmh ?? 0,
+            headingDegrees: telemetry.headingDegrees ?? 0,
+            status: (telemetry.speedKmh ?? 0) > 2 ? 'Moving' : 'Stopped',
+            temperatureCelsius: telemetry.temperatureCelsius ?? undefined,
+            humidityPercentage: telemetry.humidityPercentage ?? undefined,
+            fuelLevelPercentage: telemetry.fuelLevelPercentage ?? undefined,
+            isDoorOpen: telemetry.isDoorOpen ?? false,
+            axleCount: 2,
+            axles: [],
+            lastUpdatedUtc: telemetry.recordedAtUtc || new Date().toISOString(),
+            isSimulated: telemetry.isSimulated ?? false,
+          };
+          return [...prev, created];
+        }
+        return prev.map((v, i) => {
+          if (i !== idx) return v;
+          return {
+            ...v,
+            latitude: telemetry.latitude ?? v.latitude,
+            longitude: telemetry.longitude ?? v.longitude,
+            speedKmh: telemetry.speedKmh ?? v.speedKmh,
+            headingDegrees: telemetry.headingDegrees ?? v.headingDegrees,
+            temperatureCelsius: telemetry.temperatureCelsius ?? v.temperatureCelsius,
+            humidityPercentage: telemetry.humidityPercentage ?? v.humidityPercentage,
+            fuelLevelPercentage: telemetry.fuelLevelPercentage ?? v.fuelLevelPercentage,
+            isDoorOpen: telemetry.isDoorOpen ?? v.isDoorOpen,
+            status: (telemetry.speedKmh ?? v.speedKmh) > 2 ? 'Moving' : 'Stopped',
+            lastUpdatedUtc: telemetry.recordedAtUtc || new Date().toISOString(),
+            isSimulated: telemetry.isSimulated ?? v.isSimulated,
+          };
+        });
+      });
+    });
+    connection.onreconnecting(() => {
+      if (isMounted) setIsSignalRConnected(false);
+    });
+    connection.onreconnected(() => {
+      if (!isMounted) return;
+      setIsSignalRConnected(true);
+      connection.invoke('JoinTenantFleet', getTenantIdFromToken()).catch(() => {});
     });
 
     connection
@@ -301,8 +354,7 @@ export const FleetMapPage: React.FC = () => {
       .then(() => {
         if (!isMounted) return;
         setIsSignalRConnected(true);
-        // Join tenant fleet
-        const tenantId = '00000000-0000-0000-0000-000000000001';
+        const tenantId = getTenantIdFromToken();
         connection.invoke('JoinTenantFleet', tenantId).catch(() => {});
       })
       .catch(() => {
@@ -310,34 +362,11 @@ export const FleetMapPage: React.FC = () => {
         setIsSignalRConnected(false);
       });
 
-    // Fallback Telematics simulator loop (updates coordinates and parameters smoothly)
+    // Đồng bộ định kỳ từ server phòng khi WebSocket SignalR bị gián đoạn
     const intervalId = setInterval(() => {
       if (!isMounted) return;
-      setLastPingTime(new Date());
-      setVehicles((prev) =>
-        prev.map((v) => {
-          if (v.status === 'Moving') {
-            // Small GPS jitter along North-South direction
-            const dLat = (Math.random() - 0.48) * 0.005;
-            const dLng = (Math.random() - 0.5) * 0.003;
-            const newSpeed = Math.max(30, Math.min(85, v.speedKmh + (Math.random() - 0.5) * 4));
-            const newTemp = v.temperatureCelsius !== undefined
-              ? Number((v.temperatureCelsius + (Math.random() - 0.5) * 0.2).toFixed(1))
-              : undefined;
-
-            return {
-              ...v,
-              latitude: Number((v.latitude + dLat).toFixed(6)),
-              longitude: Number((v.longitude + dLng).toFixed(6)),
-              speedKmh: Number(newSpeed.toFixed(1)),
-              temperatureCelsius: newTemp,
-              lastUpdatedUtc: new Date().toISOString(),
-            };
-          }
-          return v;
-        })
-      );
-    }, 4000);
+      void fetchLiveFleet();
+    }, 10000);
 
     return () => {
       isMounted = false;
@@ -352,34 +381,60 @@ export const FleetMapPage: React.FC = () => {
 
   const fetchLiveFleet = async () => {
     try {
-      const [vRes, gRes] = await Promise.all([
+      const [vRes, gRes, dRes, liveLocs] = await Promise.all([
         apiClient.get<any[]>('/vehicles'),
         apiClient.get<any[]>('/geofences'),
+        apiClient.get<any[]>('/drivers').catch(() => ({ data: [] as any[] })),
+        telematicsService.getFleetLiveLocations().catch(() => []),
       ]);
 
+      const driverByVehicle = new Map<string, string>();
+      if (Array.isArray(dRes.data)) {
+        for (const d of dRes.data) {
+          if (d.assignedVehicleId) {
+            driverByVehicle.set(String(d.assignedVehicleId), d.fullName || 'Tài xế VDBus');
+          }
+        }
+      }
+
+      const liveByVehicle = new Map<string, any>();
+      if (Array.isArray(liveLocs)) {
+        for (const loc of liveLocs) {
+          liveByVehicle.set(String(loc.vehicleId), loc);
+        }
+      }
+
       if (Array.isArray(vRes.data) && vRes.data.length > 0) {
-        const mapped: VehicleTelemetryItem[] = vRes.data.map((dbV, idx) => ({
-          id: dbV.id,
-          licensePlate: dbV.licensePlate,
-          vehicleType: dbV.type === 4 ? 'Refrigerated' : dbV.type === 5 ? 'Container' : 'DryBox',
-          makeModel: dbV.makeModel,
-          driverName: initialVehicles[idx % initialVehicles.length]?.driverName || 'Tài xế VDBus',
-          latitude: dbV.currentLocationLat || 16.074,
-          longitude: dbV.currentLocationLng || 108.153,
-          speedKmh: dbV.status === 'OnTrip' ? 62.5 : 0,
-          headingDegrees: 180,
-          status: dbV.status === 'OnTrip' ? 'Moving' : 'Stopped',
-          temperatureCelsius: dbV.type === 4 ? -19.2 : undefined,
-          humidityPercentage: dbV.type === 4 ? 85 : undefined,
-          fuelLevelPercentage: 75,
-          isDoorOpen: false,
-          axleCount: dbV.axleCount || 2,
-          axles: initialVehicles[0].axles,
-          lastUpdatedUtc: dbV.lastLocationUpdateUtc || new Date().toISOString(),
-          isSimulated: dbV.isSimulated || false,
-        }));
+        const mapped: VehicleTelemetryItem[] = vRes.data.map((dbV, idx) => {
+          const live = liveByVehicle.get(String(dbV.id));
+          const speed = live?.speedKmh ?? (dbV.status === 'OnTrip' ? 45 : 0);
+          return {
+            id: dbV.id,
+            licensePlate: dbV.licensePlate,
+            vehicleType: dbV.type === 4 ? 'Refrigerated' : dbV.type === 5 ? 'Container' : 'DryBox',
+            makeModel: dbV.makeModel,
+            driverName:
+              driverByVehicle.get(String(dbV.id)) ||
+              initialVehicles[idx % initialVehicles.length]?.driverName ||
+              'Tài xế VDBus',
+            latitude: live?.latitude ?? dbV.currentLocationLat ?? 16.074,
+            longitude: live?.longitude ?? dbV.currentLocationLng ?? 108.153,
+            speedKmh: speed,
+            headingDegrees: live?.headingDegrees ?? 180,
+            status: speed > 2 ? 'Moving' : dbV.status === 'OnTrip' ? 'Moving' : 'Stopped',
+            temperatureCelsius: live?.temperatureCelsius ?? (dbV.type === 4 ? -18.6 : undefined),
+            humidityPercentage: live?.humidityPercentage ?? (dbV.type === 4 ? 85 : undefined),
+            fuelLevelPercentage: live?.fuelLevelPercentage ?? 75,
+            isDoorOpen: live?.isDoorOpen ?? false,
+            axleCount: dbV.axleCount || 2,
+            axles: initialVehicles[0].axles,
+            lastUpdatedUtc: live?.recordedAtUtc || dbV.lastLocationUpdateUtc || new Date().toISOString(),
+            isSimulated: live?.isSimulated ?? dbV.isSimulated ?? false,
+          };
+        });
         setVehicles(mapped);
-        if (mapped.length > 0) setSelectedVehicleId(mapped[0].id);
+        setSelectedVehicleId((prev) => (mapped.some((m) => m.id === prev) ? prev : mapped[0].id));
+        setLastPingTime(new Date());
       }
 
       if (Array.isArray(gRes.data) && gRes.data.length > 0) {
@@ -395,7 +450,7 @@ export const FleetMapPage: React.FC = () => {
         );
       }
     } catch {
-      // Fallback
+      // Fallback giữ dữ liệu hiện có nếu mất kết nối
     }
   };
 
@@ -439,7 +494,13 @@ export const FleetMapPage: React.FC = () => {
       <PageHeader
         title="Bản đồ Giám sát Đội xe Realtime"
         subtitle="Giám sát vị trí GPS, vận tốc, nhiệt độ chuỗi lạnh và tình trạng áp suất lốp theo thời gian thực"
-        badge={<MockDataBadge />}
+        badge={
+          vehicles.some((v) => v.isSimulated) ? (
+            <MockDataBadge />
+          ) : (
+            <Badge variant="success">Dữ liệu GPS thực</Badge>
+          )
+        }
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--vdbus-space-2)' }}>
             <Badge variant={isSignalRConnected ? 'success' : 'neutral'}>
@@ -450,8 +511,7 @@ export const FleetMapPage: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => {
-                setVehicles(initialVehicles);
-                setLastPingTime(new Date());
+                void fetchLiveFleet();
               }}
             >
               <IconRefresh size={14} />
@@ -720,7 +780,11 @@ export const FleetMapPage: React.FC = () => {
                   <Badge variant={selectedVehicle.status === 'Moving' ? 'success' : 'neutral'}>
                     {selectedVehicle.status === 'Moving' ? 'Đang chạy trên đường' : 'Đang dừng / đỗ xe'}
                   </Badge>
-                  <MockDataBadge />
+                  {selectedVehicle.isSimulated ? (
+                    <MockDataBadge />
+                  ) : (
+                    <Badge variant="success">Dữ liệu GPS thực</Badge>
+                  )}
                 </div>
               </div>
 

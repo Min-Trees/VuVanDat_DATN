@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/theme.dart';
+import '../services/api_service.dart';
 
 class WalletDocument {
   final String title;
@@ -17,9 +18,21 @@ class WalletDocument {
     required this.daysRemaining,
     required this.isVehicleDoc,
   });
+
+  /// Chuyen tu DTO cua backend sang model hien thi.
+  factory WalletDocument.fromApi(Map<String, dynamic> json) {
+    return WalletDocument(
+      title: json['title']?.toString() ?? 'Giấy tờ',
+      docNumber: json['docNumber']?.toString() ?? '',
+      issuer: json['issuer']?.toString() ?? '',
+      expiryDate: json['expiryDate']?.toString() ?? '',
+      daysRemaining: (json['daysRemaining'] as num?)?.toInt() ?? 0,
+      isVehicleDoc: json['isVehicleDoc'] == true,
+    );
+  }
 }
 
-class DocumentWalletScreen extends StatelessWidget {
+class DocumentWalletScreen extends StatefulWidget {
   final String driverName;
   final String vehiclePlate;
 
@@ -29,40 +42,72 @@ class DocumentWalletScreen extends StatelessWidget {
     this.vehiclePlate = '43C-189.24',
   });
 
-  static const List<WalletDocument> sampleDocuments = [
-    WalletDocument(
-      title: 'Giấy phép lái xe hạng FC',
-      docNumber: 'GPLX-4301928471',
-      issuer: 'Sở Giao thông Vận tải TP. Đà Nẵng',
-      expiryDate: '2029-08-20',
-      daysRemaining: 1020,
-      isVehicleDoc: false,
-    ),
-    WalletDocument(
-      title: 'Giấy chứng nhận Kiểm định ATKT & BVMT',
-      docNumber: 'KD-4301S-19284',
-      issuer: 'Trung tâm Đăng kiểm 43-01S',
-      expiryDate: '2026-11-10',
-      daysRemaining: 9,
-      isVehicleDoc: true,
-    ),
-    WalletDocument(
-      title: 'Phù hiệu Xe tải (Container)',
-      docNumber: 'PH-43-2026-0812',
-      issuer: 'Sở Giao thông Vận tải TP. Đà Nẵng',
-      expiryDate: '2031-04-15',
-      daysRemaining: 1625,
-      isVehicleDoc: true,
-    ),
-    WalletDocument(
-      title: 'Bảo hiểm TNDS bắt buộc chủ xe cơ giới',
-      docNumber: 'BH-PTI-847291',
-      issuer: 'Tổng công ty Cổ phần Bảo hiểm Bưu điện (PTI)',
-      expiryDate: '2027-01-15',
-      daysRemaining: 75,
-      isVehicleDoc: true,
-    ),
-  ];
+  @override
+  State<DocumentWalletScreen> createState() => _DocumentWalletScreenState();
+}
+
+class _DocumentWalletScreenState extends State<DocumentWalletScreen> {
+  List<WalletDocument> _documents = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDocuments();
+  }
+
+  /// Tai ho so phuong tien + GPLX cua tai xe tu backend.
+  Future<void> _loadDocuments() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final vehicleDocs = await ApiService.getVehicleDocuments();
+      final profile = await ApiService.getDriverProfile();
+
+      final docs = <WalletDocument>[];
+
+      // GPLX cua tai xe (tu ho so tai xe).
+      if (profile != null) {
+        final licenseExpiry = profile['licenseExpiryDate']?.toString() ?? '';
+        final expiry = DateTime.tryParse(licenseExpiry);
+        docs.add(
+          WalletDocument(
+            title: 'Giấy phép lái xe hạng '
+                '${profile['licenseClass']?.toString() ?? 'C'}',
+            docNumber: profile['licenseNumber']?.toString() ?? '',
+            issuer: 'Cơ quan cấp GPLX',
+            expiryDate: expiry == null
+                ? ''
+                : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}',
+            daysRemaining:
+                expiry == null ? 0 : expiry.difference(DateTime.now()).inDays,
+            isVehicleDoc: false,
+          ),
+        );
+      }
+
+      // Ho so phuong tien.
+      docs.addAll(
+        vehicleDocs.map(WalletDocument.fromApi),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _documents = docs;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Không tải được hồ sơ giấy tờ. Vui lòng kiểm tra kết nối.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +126,19 @@ class DocumentWalletScreen extends StatelessWidget {
         backgroundColor: VDBusColors.surface,
         foregroundColor: VDBusColors.textPrimary,
         elevation: 0,
+        actions: [
+          IconButton(
+            tooltip: 'Làm mới',
+            onPressed: _loading ? null : _loadDocuments,
+            icon: _loading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: SafeArea(
         child: ListView(
@@ -111,7 +169,7 @@ class DocumentWalletScreen extends StatelessWidget {
                       const Icon(Icons.person, color: VDBusColors.textInverse, size: 24),
                       const SizedBox(width: 8),
                       Text(
-                        driverName,
+                        widget.driverName,
                         style: const TextStyle(
                           color: VDBusColors.textInverse,
                           fontSize: 20,
@@ -126,7 +184,7 @@ class DocumentWalletScreen extends StatelessWidget {
                       const Icon(Icons.local_shipping_outlined, color: VDBusColors.subtle, size: 18),
                       const SizedBox(width: 6),
                       Text(
-                        'Phương tiện gắn liền: $vehiclePlate',
+                        'Phương tiện gắn liền: ${widget.vehiclePlate}',
                         style: const TextStyle(
                           color: VDBusColors.subtle,
                           fontSize: 14,
@@ -161,13 +219,13 @@ class DocumentWalletScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            const Row(
+            Row(
               children: [
-                Icon(Icons.folder_outlined, size: 18, color: VDBusColors.primary),
-                SizedBox(width: 6),
+                const Icon(Icons.folder_outlined, size: 18, color: VDBusColors.primary),
+                const SizedBox(width: 6),
                 Text(
-                  'Danh mục giấy tờ lưu hành (4 hạng mục)',
-                  style: TextStyle(
+                  'Danh mục giấy tờ lưu hành (${_documents.length} hạng mục)',
+                  style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                     color: VDBusColors.textPrimary,
@@ -177,7 +235,52 @@ class DocumentWalletScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            ...sampleDocuments.map((doc) => _buildDocCard(context, doc)),
+            if (_error != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: VDBusColors.errorBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: VDBusColors.errorText),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, size: 18, color: VDBusColors.errorText),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: VDBusColors.errorText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            if (_loading && _documents.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+
+            if (!_loading && _documents.isEmpty && _error == null)
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: VDBusColors.subtle,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: VDBusColors.borderSubtle),
+                ),
+                child: const Text(
+                  'Chưa có hồ sơ giấy tờ nào được ghi nhận cho tài xế và phương tiện.',
+                  style: TextStyle(fontSize: 13, color: VDBusColors.textSecondary),
+                ),
+              ),
+
+            ..._documents.map((doc) => _buildDocCard(context, doc)),
 
             const SizedBox(height: 16),
             Container(

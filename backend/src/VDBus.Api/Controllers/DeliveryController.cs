@@ -388,6 +388,14 @@ public class DeliveryController : ControllerBase
     [Authorize(Roles = "Admin,FleetManager")]
     public async Task<ActionResult<WarehouseTransaction>> CreateWarehouseTransaction([FromBody] WarehouseTransaction transaction, CancellationToken ct)
     {
+        var warehouse = await _context.TransitWarehouses.FirstOrDefaultAsync(w => w.Id == transaction.WarehouseId, ct);
+        if (warehouse != null)
+        {
+            if (transaction.Type == WarehouseStatus.In)
+                warehouse.UsedCapacityCbm += transaction.VolumeCbm;
+            else if (transaction.Type == WarehouseStatus.Out)
+                warehouse.UsedCapacityCbm = Math.Max(0, warehouse.UsedCapacityCbm - transaction.VolumeCbm);
+        }
         _context.WarehouseTransactions.Add(transaction);
         await _context.SaveChangesAsync(ct);
         return Ok(transaction);

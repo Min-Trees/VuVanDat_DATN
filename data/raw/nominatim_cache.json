@@ -1,0 +1,62 @@
+{
+  "Bến xe Vĩnh Niệm, Lê Chân, Hải Phòng, Việt Nam": {
+    "lat": 20.8315814,
+    "lon": 106.6767957,
+    "display_name": "UBND Phường Vĩnh Niệm, Phố Thiên Lôi, Kênh Dương, Phường An Biên, Phường Lê Chân, Thành phố Hải Phòng, 04721, Việt Nam"
+  },
+  "Bến xe Thượng Lý, Hồng Bàng, Hải Phòng, Việt Nam": {
+    "lat": 20.8680606,
+    "lon": 106.6568384,
+    "display_name": "Bến xe Thượng Lý, Đường Hùng Vương, Sở Dầu, Phường Hồng Bàng, Thành phố Hải Phòng, 04117, Việt Nam"
+  },
+  "Bến xe Vĩnh Bảo, Hải Phòng, Việt Nam": {
+    "lat": 20.6809093,
+    "lon": 106.4797392,
+    "display_name": "Bến xe Vĩnh Bảo, Quốc lộ 10, Vĩnh Hưng, Xã Vĩnh Bảo, Thành phố Hải Phòng, 05306, Việt Nam"
+  },
+  "Bến xe phía Bắc Thủy Nguyên, Hải Phòng, Việt Nam": {
+    "lat": 20.9179864,
+    "lon": 106.6748497,
+    "display_name": "Phường Thủy Nguyên, Kinh Môn, Thành phố Hải Phòng, 04344, Việt Nam"
+  },
+  "Bến xe Đồ Sơn, Hải Phòng, Việt Nam": {
+    "lat": 20.712704,
+    "lon": 106.7866853,
+    "display_name": "Bến xe khách Đồ Sơn, Phố Lý Thánh Tông, Hải Sơn, Phường Đồ Sơn, Thành phố Hải Phòng, 05014, Việt Nam"
+  },
+  "Bến xe Kiến Thụy, Hải Phòng, Việt Nam": {
+    "lat": 20.7508299,
+    "lon": 106.6687155,
+    "display_name": "Xã Kiến Thụy, Thành phố Hải Phòng, 05124, Việt Nam"
+  },
+  "Bến xe Tiên Lãng, Hải Phòng, Việt Nam": {
+    "lat": 20.7288163,
+    "lon": 106.5606336,
+    "display_name": "Xã Tiên Lãng, Thành phố Hải Phòng, 05206, Việt Nam"
+  },
+  "Bến xe Cát Bà, Cát Hải, Hải Phòng, Việt Nam": {
+    "lat": 20.7239613,
+    "lon": 107.0497823,
+    "display_name": "Cát Bà, Phố Cát Bà, Đặc khu Cát Hải, Thành phố Hải Phòng, 05418, Việt Nam"
+  },
+  "KCN Hòa Khánh, Liên Chiểu, Đà Nẵng, Việt Nam": {
+    "lat": 16.0829497,
+    "lon": 108.134621,
+    "display_name": "Khu công nghiệp Hòa Khánh, Liên Chiểu, Phường Liên Chiểu, Thành phố Đà Nẵng, 50612, Việt Nam"
+  },
+  "KKT Dung Quất, Bình Sơn, Quảng Ngãi, Việt Nam": {
+    "lat": 15.3566038,
+    "lon": 108.7260824,
+    "display_name": "Dung Quất, Đường cao tốc Đà Nẵng - Quảng Ngãi, Trì Bình 1, Bình Nguyên, Xã Bình Sơn, Tỉnh Quảng Ngãi, Việt Nam"
+  },
+  "KCN Điện Nam Điện Ngọc, Quảng Nam, Việt Nam": {
+    "lat": null,
+    "lon": null,
+    "display_name": ""
+  },
+  "Thọ Quang, Sơn Trà, Đà Nẵng, Việt Nam": {
+    "lat": 16.088897,
+    "lon": 108.2415923,
+    "display_name": "Pingo English Tho Quang, Đường Ngô Quyền, Sơn Trà, Phường Sơn Trà, Thành phố Đà Nẵng, 50414, Việt Nam"
+  }
+}

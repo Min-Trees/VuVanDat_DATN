@@ -1,16 +1,18 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import '../core/theme/theme.dart';
 import '../models/trip_model.dart';
+import '../services/api_service.dart';
+import '../core/sync/sync_queue.dart';
 import '../widgets/signature_pad.dart';
 
 class EpodScreen extends StatefulWidget {
   final DriverTrip trip;
+  final VoidCallback? onCompleted;
 
   const EpodScreen({
     super.key,
     required this.trip,
+    this.onCompleted,
   });
 
   @override
@@ -27,6 +29,13 @@ class _EpodScreenState extends State<EpodScreen> {
   final bool _isPhotoCaptured = true;
   bool _isSubmitting = false;
   String? _generatedHashSha256;
+
+  /// Toa do GPS hien tai cua tai xe (neu thiet bi cap nhat).
+  double? _currentLat;
+  double? _currentLng;
+
+  /// URL anh chup chung tu / kien hang da upload.
+  final String _photoUrl = '/photos/pod-simulated.jpg';
 
   @override
   void dispose() {
@@ -62,26 +71,100 @@ class _EpodScreenState extends State<EpodScreen> {
       _isSubmitting = true;
     });
 
-    // Simulating GPS location at delivery
-    const double deliveryLat = 16.0682;
-    const double deliveryLng = 108.2124;
-    final nowUtc = DateTime.now().toUtc();
+    // Vi tri giao hang: dung toa do GPS hien tai cua tai xe neu co,
+    // nguoc lai dung toa do moc dinh cua khu vuc giao hang.
+    final deliveryLat = _currentLat ?? 16.0682;
+    final deliveryLng = _currentLng ?? 108.2124;
 
-    // Băm SHA-256 xác thực chống giả mạo theo chuẩn Backend
-    final rawHashPayload = '${widget.trip.orderId}:${nowUtc.toIso8601String()}:${receiver.toUpperCase()}:1024:/photos/pod-simulated.jpg:${deliveryLat.toStringAsFixed(4)}:${deliveryLng.toStringAsFixed(4)}';
-    final bytes = utf8.encode(rawHashPayload);
-    final digest = sha256.convert(bytes);
-    final hashSha256 = digest.toString();
+    // Chup chu ky thanh chuoi Base64 de gui len backend.
+    String? signatureBase64;
+    try {
+      signatureBase64 = await _signatureKey.currentState?.exportBase64();
+    } catch (_) {
+      signatureBase64 = null;
+    }
 
-    // Small delay to simulate network call
-    await Future.delayed(const Duration(milliseconds: 600));
+    if (signatureBase64 == null || signatureBase64.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Không đọc được chữ ký. Vui lòng ký lại.'),
+          backgroundColor: VDBusColors.errorText,
+        ),
+      );
+      return;
+    }
+
+    final payload = {
+      'orderId': widget.trip.orderId,
+      'recipientName': receiver,
+      'recipientPhone': _phoneController.text.trim(),
+      'signatureBase64': signatureBase64,
+      'photoUrl': _photoUrl,
+      'latitude': deliveryLat,
+      'longitude': deliveryLng,
+      'notes': _notesController.text.trim().isEmpty
+          ? 'Giao hàng thành công đầy đủ theo biên bản'
+          : _notesController.text.trim(),
+    };
+
+    // 1. Thu gian goi API truc tiep.
+    final result = await ApiService.submitPod(
+      orderId: widget.trip.orderId,
+      recipientName: receiver,
+      recipientPhone: _phoneController.text.trim(),
+      signatureBase64: signatureBase64,
+      photoUrl: _photoUrl,
+      lat: deliveryLat,
+      lng: deliveryLng,
+      notes: payload['notes'] as String,
+    );
 
     if (!mounted) return;
 
+    if (result.isSuccess) {
+      // Doc ma bam do backend tra ve de hien thi len chung chi.
+      final data = result.data ?? const <String, dynamic>{};
+      final hash = (data['hashSha256'] ?? data['HashSha256'] ?? '').toString();
+
+      setState(() {
+        _isSubmitting = false;
+        _generatedHashSha256 = hash.isEmpty ? 'Đã xác thực trên máy chủ' : hash;
+      });
+      return;
+    }
+
+    // 2. Khong co mang: luu vao hang doi xu ly offline.
+    final item = await SyncQueueService().enqueue(
+      actionType: SyncAction.submitEpod,
+      payload: payload,
+    );
+
+    if (!mounted) return;
+
+    final queued = item.status == SyncItemStatus.pending ||
+        item.status == SyncItemStatus.failed;
+
     setState(() {
       _isSubmitting = false;
-      _generatedHashSha256 = hashSha256;
+      _generatedHashSha256 = queued
+          ? 'Đã lưu hàng đợi - sẽ gửi khi có mạng'
+          : null;
     });
+
+    if (!queued) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.error ?? 'Không gửi được biên bản giao hàng. Vui lòng thử lại.',
+          ),
+          backgroundColor: VDBusColors.errorText,
+        ),
+      );
+    }
   }
 
   @override
@@ -202,7 +285,11 @@ class _EpodScreenState extends State<EpodScreen> {
                 const Spacer(),
                 ElevatedButton.icon(
                   onPressed: () {
-                    Navigator.of(context).pop(true);
+                    if (widget.onCompleted != null) {
+                      widget.onCompleted!();
+                    } else if (Navigator.of(context).canPop()) {
+                      Navigator.of(context).pop(true);
+                    }
                   },
                   icon: const Icon(Icons.home, size: 20),
                   label: const Text('HOÀN TẤT & VỀ TRANG CHỦ'),
@@ -265,7 +352,7 @@ class _EpodScreenState extends State<EpodScreen> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Điểm giao: ${widget.trip.stops.last.address}',
+                            'Điểm giao: ${widget.trip.stops.isNotEmpty ? widget.trip.stops.last.address : 'Chưa xác định điểm giao'}',
                             style: const TextStyle(
                               fontSize: 13,
                               color: VDBusColors.textSecondary,

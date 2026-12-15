@@ -1,0 +1,33 @@
+# Valhalla truck routing - self-host (tuỳ chọn)
+# Public demo đã dùng mặc định trong app: https://valhalla1.openstreetmap.de
+# Để tự host: tải PBF vào ./pbf/vietnam-latest.osm.pbf rồi:
+#   docker compose up -d
+# Sau đó đổi trong mobile/lib/main.dart:
+#   RouteService.valhallaBaseUrl = 'http://localhost:8002';
+
+services:
+  builder:
+    image: valhalla/valhalla:latest
+    command: >
+      bash -c "valhalla_build_config --mjolnir-tile-dir /data/tiles
+        --mjolnir-tile-extract /data/tiles.tar
+        --mjolnir-timezone /data/timezones.sqlite
+        --mjolnir-admin /data/admins.sqlite > /data/valhalla.json &&
+        valhalla_build_tiles -c /data/valhalla.json /data/pbf/vietnam-latest.osm.pbf &&
+        valhalla_build_admins --config /data/valhalla.json /data/pbf/vietnam-latest.osm.pbf &&
+        valhalla_ingest_transit -c /data/valhalla.json &&
+        valhalla_build_statistics -c /data/valhalla.json"
+    volumes:
+      - ./data:/data
+      - ./pbf:/data/pbf:ro
+
+  valhalla:
+    image: valhalla/valhalla:latest
+    command: valhalla_service /data/valhalla.json 0.0.0.0
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./data:/data
+    depends_on:
+      - builder
+    restart: unless-stopped

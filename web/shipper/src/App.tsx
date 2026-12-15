@@ -37,92 +37,91 @@ interface PublicTrackingDto {
   isSimulated: boolean;
 }
 
-const defaultShipment: PublicTrackingDto = {
-  orderCode: 'DH-20261101-8192',
-  status: 'InTransitDelivery',
-  pickupAddress: 'KCN Hòa Khánh, Liên Chiểu, Đà Nẵng',
-  deliveryAddress: 'Tổng kho Big C, 255 Hùng Vương, Đà Nẵng',
-  pickupWindow: '01/11 06:30 - 09:30',
-  deliveryWindow: '01/11 09:30 - 12:30',
-  totalWeightKg: 5400,
-  driverMasked: 'Nguyễn V.',
-  vehiclePlateMasked: '43C-***24',
-  approximateLatitude: 16.074,
-  approximateLongitude: 108.163,
-  hasPod: false,
-  isColdChain: true,
-  coldChainCertificateHash: '7a29f84091bc7d432e18501198fbbac490e541b63c78198fbc102d9481bca012',
-  coldChainDataPoints: [
-    { time: '08:00', temp: 3.2 },
-    { time: '09:00', temp: 3.5 },
-    { time: '10:00', temp: 3.1 },
-    { time: '11:00', temp: 3.4 },
-  ],
-  isSimulated: false,
-};
-
 export const App: React.FC = () => {
   const [tokenInput, setTokenInput] = useState('vdbus_trk_f91a82b4c73d9e018a4bc7102e3f49ab');
-  const [shipment, setShipment] = useState<PublicTrackingDto>(defaultShipment);
+  const [shipment, setShipment] = useState<PublicTrackingDto | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const fetchTracking = async (token: string) => {
-    if (!token.trim()) return;
-    setIsLoading(true);
-    setErrorMessage(null);
+  const fetchTracking = async (token: string, silent = false) => {
+    const trimmed = token.trim();
+    if (!trimmed) return;
+    if (!silent) {
+      setIsLoading(true);
+      setErrorMessage(null);
+    }
 
     try {
       const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
-      const res = await fetch(`${baseUrl}/orders/track/${encodeURIComponent(token.trim())}`);
+      const res = await fetch(`${baseUrl}/orders/track/${encodeURIComponent(trimmed)}`);
       if (!res.ok) {
         throw new Error('Không tìm thấy thông tin vận đơn hoặc mã tra cứu đã hết hạn.');
       }
       const data: PublicTrackingDto = await res.json();
       setShipment(data);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Lỗi tra cứu thông tin hành trình.');
+      setErrorMessage(null);
+    } catch (err: unknown) {
+      if (!silent) {
+        setShipment(null);
+        const msg = err instanceof Error ? err.message : 'Lỗi tra cứu thông tin hành trình.';
+        setErrorMessage(msg);
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchTracking(tokenInput);
+    void fetchTracking(tokenInput);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const activeStatuses = new Set(['Assigned', 'DriverAccepted', 'InTransitToPickup', 'LoadingCargo', 'InTransitDelivery']);
+    if (!shipment || !activeStatuses.has(shipment.status)) return;
+    const timer = window.setInterval(() => {
+      void fetchTracking(tokenInput, true);
+    }, 10000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shipment?.orderCode, shipment?.status, tokenInput]);
 
   const handleTrack = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchTracking(tokenInput);
+    void fetchTracking(tokenInput);
   };
 
-  const getTimelineSteps = (status: string): TimelineStep[] => {
-    const isCompleted = status === 'Delivered' || status === 'Reconciled';
-    const isInTransit = status === 'InTransit' || isCompleted;
-    const isPickedUp = status === 'PickedUp' || isInTransit;
-    const isAssigned = status === 'Assigned' || isPickedUp;
+  const getTimelineSteps = (current: PublicTrackingDto): TimelineStep[] => {
+    const s = current.status;
+    const isCompleted = s === 'Delivered' || s === 'PartiallyDelivered' || s === 'Reconciled' || s === '8' || s === '9' || s === '10';
+    const isInTransitDelivery = s === 'InTransitDelivery' || s === 'InTransit' || s === '7' || isCompleted;
+    const isLoadingOrPicked = s === 'LoadingCargo' || s === 'PickedUp' || s === '6' || isInTransitDelivery;
+    const isEnRoutePickup = s === 'InTransitToPickup' || s === '5' || isLoadingOrPicked;
+    const isAssigned = s === 'Assigned' || s === 'DriverAccepted' || s === '3' || s === '4' || isEnRoutePickup;
 
     return [
       {
-        title: 'Xac nhan & Dieu phoi phuong tien',
-        description: 'Van don da duoc phan bo cho xe van chuyen an toan',
+        title: 'Xác nhận & Điều phối phương tiện',
+        description: 'Vận đơn đã được phân bổ cho xe vận chuyển an toàn',
         status: isAssigned ? 'completed' : 'current',
       },
       {
-        title: 'Da nhan hang tai diem boc hang',
-        description: shipment.pickupAddress,
-        timestamp: shipment.pickupWindow,
-        status: isPickedUp ? 'completed' : isAssigned ? 'current' : 'upcoming',
+        title: 'Xe đến điểm lấy & Bốc xếp hàng',
+        description: current.pickupAddress,
+        timestamp: current.pickupWindow,
+        status: isLoadingOrPicked ? 'completed' : isEnRoutePickup ? 'current' : isAssigned ? 'current' : 'upcoming',
       },
       {
-        title: 'Dang van chuyen tren tuyen duong',
-        description: 'Phuong tien dang di chuyen tuan thu quy dinh tai trong va toc do',
-        status: isInTransit ? (isCompleted ? 'completed' : 'current') : 'upcoming',
+        title: 'Đang vận chuyển trên tuyến đường',
+        description: 'Phương tiện đang di chuyển tuân thủ quy định tải trọng và tốc độ',
+        status: isCompleted ? 'completed' : isInTransitDelivery ? 'current' : 'upcoming',
       },
       {
-        title: 'Giao hang hoan tat & Ky nhan ePOD',
-        description: shipment.deliveryAddress,
-        timestamp: shipment.deliveryWindow,
+        title: 'Giao hàng hoàn tất & Ký nhận ePOD',
+        description: current.deliveryAddress,
+        timestamp: current.deliveryWindow,
         status: isCompleted ? 'completed' : 'upcoming',
       },
     ];
@@ -131,14 +130,40 @@ export const App: React.FC = () => {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'Delivered':
+      case '8':
+        return <Badge variant="success">Đã giao hàng thành công</Badge>;
+      case 'PartiallyDelivered':
+      case '9':
+        return <Badge variant="warning">Đã giao một phần</Badge>;
       case 'Reconciled':
-        return <Badge variant="success">Da giao hang thanh cong</Badge>;
+      case '10':
+        return <Badge variant="success">Đã hoàn tất & Đối soát</Badge>;
+      case 'InTransitDelivery':
       case 'InTransit':
-        return <Badge variant="info">Dang van chuyen tren duong</Badge>;
+      case '7':
+        return <Badge variant="info">Đang giao hàng trên tuyến</Badge>;
+      case 'LoadingCargo':
       case 'PickedUp':
-        return <Badge variant="info">Da lay hang</Badge>;
+      case '6':
+        return <Badge variant="info">Đang bốc xếp hàng tại kho</Badge>;
+      case 'InTransitToPickup':
+      case '5':
+        return <Badge variant="info">Xe đang đến điểm lấy hàng</Badge>;
+      case 'DriverAccepted':
+      case '4':
+        return <Badge variant="info">Tài xế đã nhận chuyến</Badge>;
       case 'Assigned':
-        return <Badge variant="warning">Da dieu xe</Badge>;
+      case '3':
+        return <Badge variant="warning">Đã điều xe</Badge>;
+      case 'PendingDispatch':
+      case '2':
+        return <Badge variant="neutral">Chờ điều phối</Badge>;
+      case 'Draft':
+      case '1':
+        return <Badge variant="neutral">Đơn nháp</Badge>;
+      case 'Cancelled':
+      case '11':
+        return <Badge variant="error">Đã hủy</Badge>;
       default:
         return <Badge variant="neutral">{status}</Badge>;
     }
@@ -159,12 +184,12 @@ export const App: React.FC = () => {
         }}
       >
         <span style={{ fontWeight: 600, color: 'var(--vdbus-color-primary)', fontSize: 'var(--vdbus-font-size-base)' }}>
-          VDBus Shipper Tracking Portal
+          Cổng Theo dõi Vận đơn VDBus (Shipper Portal)
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <IconShield size={14} />
           <span style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
-            Ma dinh danh bao mat (&gt;= 128 bit)
+            Mã định danh bảo mật (&ge; 128 bit)
           </span>
         </div>
       </header>
@@ -172,9 +197,9 @@ export const App: React.FC = () => {
       {/* Main Container */}
       <main style={{ maxWidth: '960px', margin: '0 auto', padding: 'var(--vdbus-space-6) var(--vdbus-space-4)' }}>
         <PageHeader
-          title={`Tra cuu hanh trinh van don: ${shipment.orderCode}`}
-          subtitle="Cong tra cuu cong khai truc tiep theo thoi gian thuc danh cho chu hang"
-          badge={getStatusBadge(shipment.status)}
+          title={shipment ? `Tra cứu hành trình vận đơn: ${shipment.orderCode}` : 'Tra cứu hành trình vận đơn VDBus'}
+          subtitle="Cổng tra cứu công khai trực tiếp theo thời gian thực dành cho chủ hàng"
+          badge={shipment ? getStatusBadge(shipment.status) : <Badge variant="neutral">Chưa chọn vận đơn</Badge>}
         />
 
         {/* Token Search Bar */}
@@ -193,14 +218,14 @@ export const App: React.FC = () => {
           <div style={{ flex: 1 }}>
             <Input
               size="base"
-              placeholder="Nhap ma token tra cuu hanh trinh (>= 128 bit)..."
+              placeholder="Nhập mã token tra cứu hành trình (>= 128 bit)..."
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
               prefixElement={<IconSearch size={14} />}
             />
           </div>
           <Button variant="primary" size="base" disabled={isLoading}>
-            {isLoading ? 'Dang tra cuu...' : 'Tra cuu'}
+            {isLoading ? 'Đang tra cứu...' : 'Tra cứu'}
           </Button>
         </form>
 
@@ -218,6 +243,9 @@ export const App: React.FC = () => {
             {errorMessage}
           </div>
         )}
+
+        {shipment && (
+          <>
 
         {/* Summary Info Cards */}
         <div
@@ -238,7 +266,7 @@ export const App: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--vdbus-color-text-muted)', marginBottom: '4px' }}>
               <IconClock size={14} />
-              <span style={{ fontSize: 'var(--vdbus-font-size-xs)' }}>Cua so giao hang du kien (ETA)</span>
+              <span style={{ fontSize: 'var(--vdbus-font-size-xs)' }}>Cửa sổ giao hàng dự kiến (ETA)</span>
             </div>
             <strong style={{ fontSize: 'var(--vdbus-font-size-base)', color: 'var(--vdbus-color-text-primary)' }}>
               {shipment.deliveryWindow}
@@ -255,7 +283,7 @@ export const App: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--vdbus-color-text-muted)', marginBottom: '4px' }}>
               <IconTruck size={14} />
-              <span style={{ fontSize: 'var(--vdbus-font-size-xs)' }}>Phuong tien & Tai xe</span>
+              <span style={{ fontSize: 'var(--vdbus-font-size-xs)' }}>Phương tiện & Tài xế</span>
             </div>
             <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600, color: 'var(--vdbus-color-text-primary)' }}>
               {shipment.vehiclePlateMasked} - {shipment.driverMasked}
@@ -272,10 +300,10 @@ export const App: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--vdbus-color-text-muted)', marginBottom: '4px' }}>
               <IconMapPin size={14} />
-              <span style={{ fontSize: 'var(--vdbus-font-size-xs)' }}>Trong luong hang hoa</span>
+              <span style={{ fontSize: 'var(--vdbus-font-size-xs)' }}>Trọng lượng hàng hóa</span>
             </div>
             <div style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600, color: 'var(--vdbus-color-text-primary)' }}>
-              {(shipment.totalWeightKg / 1000).toFixed(1)} tan ({shipment.totalWeightKg.toLocaleString()} kg)
+              {(shipment.totalWeightKg / 1000).toFixed(1)} tấn ({shipment.totalWeightKg.toLocaleString('vi-VN')} kg)
             </div>
           </div>
         </div>
@@ -291,9 +319,9 @@ export const App: React.FC = () => {
           }}
         >
           <h3 style={{ margin: '0 0 var(--vdbus-space-4) 0', fontSize: 'var(--vdbus-font-size-base)', fontWeight: 600 }}>
-            Hanh trinh van chuyen chi tiet
+            Hành trình vận chuyển chi tiết
           </h3>
-          <Timeline steps={getTimelineSteps(shipment.status)} />
+          <Timeline steps={getTimelineSteps(shipment)} />
         </div>
 
         {/* Verified ePOD Certificate Box (when POD exists) */}
@@ -311,14 +339,14 @@ export const App: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <IconFileText size={18} />
                 <strong style={{ fontSize: 'var(--vdbus-font-size-base)', color: 'var(--vdbus-color-text-primary)' }}>
-                  Chung chi giao nhan dien tu da xac thuc (ePOD Certificate)
+                  Chứng chỉ giao nhận điện tử đã xác thực (ePOD Certificate)
                 </strong>
               </div>
-              <Badge variant="success">Chu ky so hop le</Badge>
+              <Badge variant="success">Chữ ký số hợp lệ</Badge>
             </div>
 
             <p style={{ margin: '0 0 10px 0', fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', lineHeight: 1.5 }}>
-              Du lieu giao nhan da duoc niem phong bat bien bang ma bam SHA-256 ket hop ma don hang, chu ky tay dien tu, anh chup kien hang tai hien truong va toa do GPS thuc te.
+              Dữ liệu giao nhận đã được niêm phong bất biến bằng mã băm SHA-256 kết hợp mã đơn hàng, chữ ký tay điện tử, ảnh chụp kiện hàng tại hiện trường và tọa độ GPS thực tế.
             </p>
 
             <div
@@ -330,7 +358,7 @@ export const App: React.FC = () => {
               }}
             >
               <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginBottom: '4px' }}>
-                Chuoi bam toan ven SHA-256 (Tamper-evident Hash):
+                Chuỗi băm toàn vẹn SHA-256 (Tamper-evident Hash):
               </div>
               <div
                 style={{
@@ -362,14 +390,14 @@ export const App: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <IconShield size={18} />
                 <strong style={{ fontSize: 'var(--vdbus-font-size-base)', color: 'var(--vdbus-color-text-primary)' }}>
-                  Chung thu Kiem soat Nhiet do Chuoi lanh (Cold Chain Certificate)
+                  Chứng thư Kiểm soát Nhiệt độ Chuỗi lạnh (Cold Chain Certificate)
                 </strong>
               </div>
-              <Badge variant="success">100% Dat dai bao quan</Badge>
+              <Badge variant="success">100% Đạt dải bảo quản</Badge>
             </div>
 
             <p style={{ margin: '0 0 10px 0', fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', lineHeight: 1.5 }}>
-              Toan bo du lieu nhiet do khoang hang duoc thu nhan lien tuc qua cam bien IoT va duoc niem phong mat ma. Nhiet do bao quan cam ket: -20 C den -16 C.
+              Toàn bộ dữ liệu nhiệt độ khoang hàng được thu nhận liên tục qua cảm biến IoT và được niêm phong mật mã. Nhiệt độ bảo quản cam kết: -20 C đến -16 C.
             </p>
 
             {/* Inline Mini Temperature Curve */}
@@ -407,7 +435,7 @@ export const App: React.FC = () => {
               }}
             >
               <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginBottom: '4px' }}>
-                Ma chu ky so toan ven chuoi lanh (Digital Integrity Hash):
+                Mã chữ ký số toàn vẹn chuỗi lạnh (Digital Integrity Hash):
               </div>
               <div
                 style={{
@@ -457,8 +485,10 @@ export const App: React.FC = () => {
         </MapPanel>
 
         <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
-          {shipment.isSimulated && <MockDataBadge label="Du lieu mo phong GPS" />}
+          {shipment.isSimulated && <MockDataBadge label="Dữ liệu mô phỏng GPS" />}
         </div>
+          </>
+        )}
       </main>
     </div>
   );

@@ -152,10 +152,13 @@ public class DriverManagementController : ControllerBase
 
         input.TripCount = trips.Count;
         input.TotalDistanceKm = trips.Sum(t => t.TotalDistanceKm);
-        var tripOrders = await _context.Orders
-            .AsNoTracking()
-            .Where(o => o.TripId == input.DriverId || trips.Any(t => t.Id == o.TripId))
-            .ToListAsync(ct);
+        var tripIds = trips.Select(t => (Guid?)t.Id).ToList();
+        var tripOrders = tripIds.Count == 0
+            ? new List<Order>()
+            : await _context.Orders
+                .AsNoTracking()
+                .Where(o => o.TripId.HasValue && tripIds.Contains(o.TripId))
+                .ToListAsync(ct);
         input.TotalRevenueVnd = tripOrders.Sum(o => o.FreightAmountVnd);
         input.PerTripBonusVnd = trips.Count * 80000m;
         input.PerKmBonusVnd = input.TotalDistanceKm * 1200m;

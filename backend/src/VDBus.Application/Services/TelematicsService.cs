@@ -15,17 +15,27 @@ public class TelematicsService : ITelematicsService
 {
     private readonly IApplicationDbContext _context;
     private readonly ITelematicsNotificationService _notificationService;
+    private readonly ICurrentTenantService? _currentTenantService;
+    private readonly IGeofenceService? _geofenceService;
 
     public TelematicsService(
         IApplicationDbContext context,
-        ITelematicsNotificationService notificationService)
+        ITelematicsNotificationService notificationService,
+        ICurrentTenantService? currentTenantService = null,
+        IGeofenceService? geofenceService = null)
     {
         _context = context;
         _notificationService = notificationService;
+        _currentTenantService = currentTenantService;
+        _geofenceService = geofenceService;
     }
 
     public async Task<TelemetryDto> IngestTelemetryAsync(TelemetryDto telemetry, CancellationToken ct = default)
     {
+        if (_currentTenantService?.TenantId is Guid authTenantId && authTenantId != Guid.Empty)
+        {
+            telemetry.TenantId = authTenantId;
+        }
         if (telemetry.RecordedAtUtc == default)
         {
             telemetry.RecordedAtUtc = DateTime.UtcNow;
@@ -69,6 +79,24 @@ public class TelematicsService : ITelematicsService
 
         await _context.SaveChangesAsync(ct);
 
+        // Kiểm tra Geofence & neo xe bến bãi khi phương tiện di chuyển
+        if (_geofenceService != null && telemetry.VehicleId != Guid.Empty)
+        {
+            try
+            {
+                await _geofenceService.ProcessVehicleLocationAsync(
+                    telemetry.VehicleId,
+                    telemetry.Latitude,
+                    telemetry.Longitude,
+                    telemetry.RecordedAtUtc,
+                    ct);
+            }
+            catch
+            {
+                // Không để lỗi geofence làm gián đoạn luồng định vị GPS live
+            }
+        }
+
         // Broadcast to clients via SignalR notification service
         await _notificationService.BroadcastTelemetryAsync(telemetry, ct);
 
@@ -77,23 +105,26 @@ public class TelematicsService : ITelematicsService
 
     public async Task<IReadOnlyList<TelemetryDto>> GetLatestFleetLocationsAsync(CancellationToken ct = default)
     {
+        var tenantId = _currentTenantService?.TenantId;
         var vehicles = await _context.Vehicles
             .AsNoTracking()
-            .Where(v => v.CurrentLocationLat.HasValue && v.CurrentLocationLng.HasValue)
+            .Where(v => v.CurrentLocationLat.HasValue && v.CurrentLocationLng.HasValue
+                        && (!tenantId.HasValue || v.TenantId == tenantId.Value))
             .ToListAsync(ct);
 
-        var list = new List<TelemetryDto>();
+        // Một query duy nhất cho bản ghi telemetry mới nhất của mỗi xe (tránh N+1).
+        var vehicleIds = vehicles.Select(v => v.Id).ToList();
+        var latestByVehicle = await _context.TelemetryRecords
+            .AsNoTracking()
+            .Where(t => vehicleIds.Contains(t.VehicleId))
+            .GroupBy(t => t.VehicleId)
+            .Select(g => g.OrderByDescending(t => t.RecordedAtUtc).First())
+            .ToDictionaryAsync(t => t.VehicleId, ct);
 
-        foreach (var v in vehicles)
+        var list = vehicles.Select(v =>
         {
-            // Get latest telemetry record for vehicle if any
-            var latestRecord = await _context.TelemetryRecords
-                .AsNoTracking()
-                .Where(t => t.VehicleId == v.Id)
-                .OrderByDescending(t => t.RecordedAtUtc)
-                .FirstOrDefaultAsync(ct);
-
-            list.Add(new TelemetryDto
+            latestByVehicle.TryGetValue(v.Id, out var latestRecord);
+            return new TelemetryDto
             {
                 TenantId = v.TenantId,
                 VehicleId = v.Id,
@@ -106,9 +137,9 @@ public class TelematicsService : ITelematicsService
                 FuelLevelPercentage = latestRecord?.FuelLevelPercentage,
                 TirePressuresJson = latestRecord?.TirePressuresJson,
                 RecordedAtUtc = v.LastLocationUpdateUtc ?? v.UpdatedAtUtc ?? v.CreatedAtUtc,
-                IsSimulated = v.IsSimulated
-            });
-        }
+                IsSimulated = latestRecord?.IsSimulated ?? v.IsSimulated
+            };
+        }).ToList();
 
         return list;
     }

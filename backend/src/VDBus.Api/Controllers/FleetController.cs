@@ -103,6 +103,7 @@ public class FleetController : ControllerBase
     {
         var trailer = await _context.TrailerUnits.FirstOrDefaultAsync(t => t.Id == id, ct);
         if (trailer == null) return NotFound("Không tìm thấy rơ-moóc.");
+        trailer.TractorVehicleId = null;
         trailer.DecoupledAtUtc = DateTime.UtcNow;
         await _context.SaveChangesAsync(ct);
         return Ok(trailer);

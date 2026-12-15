@@ -67,8 +67,10 @@ public class VietQrService : IVietQrService
 
         // 1. Kiểm tra Idempotency: Giao dịch đã được xử lý trước đó chưa?
         var existingPaidInvoice = await _context.Invoices
-            .FirstOrDefaultAsync(i => i.PaymentReference == payload.TransactionId || 
-                                     (i.PaymentReference != null && i.PaymentReference.Contains(payload.IdempotencyKey)), ct);
+            .FirstOrDefaultAsync(i => i.PaymentReference == payload.TransactionId ||
+                                     (!string.IsNullOrWhiteSpace(payload.IdempotencyKey) &&
+                                      i.PaymentReference != null &&
+                                      i.PaymentReference.Contains(payload.IdempotencyKey)), ct);
 
         if (existingPaidInvoice != null)
         {
@@ -82,8 +84,8 @@ public class VietQrService : IVietQrService
             };
         }
 
-        // 2. Trích xuất mã hóa đơn từ nội dung chuyển khoản (e.g. "HD-2026-0001" hoặc "VDBUS HD-...")
-        string invoiceCodePattern = @"HD-\d{4}-\d+";
+        // 2. Trích xuất mã hóa đơn từ nội dung chuyển khoản (hỗ trợ cả HD-2026-0001 lẫn HD-202612-0001)
+        string invoiceCodePattern = @"HD-\d{4,6}-\d+";
         var match = Regex.Match(payload.Content, invoiceCodePattern, RegexOptions.IgnoreCase);
 
         Invoice? invoice = null;
@@ -121,11 +123,20 @@ public class VietQrService : IVietQrService
             };
         }
 
-        // 4. Cập nhật trạng thái hóa đơn sang Đã thanh toán (Paid)
+        // 4. Cập nhật trạng thái hóa đơn sang Đã thanh toán (Paid) & đối soát Đơn hàng liên kết
         invoice.Status = PaymentStatus.Paid;
         invoice.PaymentDateUtc = payload.TransactionDateUtc;
         invoice.PaymentReference = payload.TransactionId;
-        invoice.Notes += $" | Da doi soat qua Webhook VietQR (Ma GD: {payload.TransactionId}, IDEM: {payload.IdempotencyKey})";
+        invoice.Notes += $" | Đã đối soát qua Webhook VietQR (Mã GD: {payload.TransactionId}, IDEM: {payload.IdempotencyKey})";
+
+        if (invoice.OrderId != Guid.Empty)
+        {
+            var linkedOrder = await _context.Orders.FirstOrDefaultAsync(o => o.Id == invoice.OrderId, ct);
+            if (linkedOrder != null && linkedOrder.Status == OrderStatus.Delivered)
+            {
+                linkedOrder.Status = OrderStatus.Reconciled;
+            }
+        }
 
         await _context.SaveChangesAsync(ct);
 

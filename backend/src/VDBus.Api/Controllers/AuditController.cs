@@ -14,7 +14,7 @@ namespace VDBus.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/audit")]
-[Authorize]
+[Authorize(Roles = "Admin,Accountant")]
 public class AuditController : ControllerBase
 {
     private readonly IApplicationDbContext _context;

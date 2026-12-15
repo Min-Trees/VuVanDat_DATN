@@ -159,20 +159,32 @@ public class OperationsController : ControllerBase
 
     [HttpPut("stops/{id}/arrival")]
     [Authorize(Roles = "Admin,Dispatcher,FleetManager,Driver")]
-    public async Task<ActionResult<DeliveryStop>> RecordArrival(Guid id, [FromBody] DateTime arrivalUtc, CancellationToken ct)
+    public async Task<IActionResult> RecordArrival(Guid id, [FromBody] DateTime arrivalUtc, CancellationToken ct)
     {
-        var stop = await _context.DeliveryStops.FirstOrDefaultAsync(s => s.Id == id, ct);
-        if (stop == null) return NotFound("Không tìm thấy điểm giao nhận.");
-        stop.ActualArrivalUtc = arrivalUtc;
-        if (stop.PlannedArrivalUtc.HasValue)
+        var deliveryStop = await _context.DeliveryStops.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (deliveryStop != null)
         {
-            var delta = (arrivalUtc - stop.PlannedArrivalUtc.Value).TotalMinutes;
-            stop.WaitingMinutes = delta > 0 ? (decimal)delta : 0;
+            deliveryStop.ActualArrivalUtc = arrivalUtc;
+            if (deliveryStop.PlannedArrivalUtc.HasValue)
+            {
+                var delta = (arrivalUtc - deliveryStop.PlannedArrivalUtc.Value).TotalMinutes;
+                deliveryStop.WaitingMinutes = delta > 0 ? (decimal)delta : 0;
+            }
+            deliveryStop.Status = "Arrived";
+            deliveryStop.UpdatedAtUtc = DateTime.UtcNow;
+            await _context.SaveChangesAsync(ct);
+            return Ok(deliveryStop);
         }
-        stop.Status = "Arrived";
-        stop.UpdatedAtUtc = DateTime.UtcNow;
+
+        // Fallback cho bang Stops gan truc tiep tren Trip (GET /trips/driver/active)
+        var tripStop = await _context.Stops.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (tripStop == null) return NotFound("Không tìm thấy điểm giao nhận.");
+
+        tripStop.ActualArrivalUtc = arrivalUtc;
+        tripStop.Status = tripStop.StopType == "Pickup" ? "InProgress" : "Arrived";
+        tripStop.UpdatedAtUtc = DateTime.UtcNow;
         await _context.SaveChangesAsync(ct);
-        return Ok(stop);
+        return Ok(tripStop);
     }
 
     // ======================= Ghep don =======================

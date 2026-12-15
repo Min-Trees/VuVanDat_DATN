@@ -117,16 +117,20 @@ const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
 export function normalizeRole(role: string | number | undefined | null): UserRole {
   if (role === null || role === undefined) return 'Shipper';
   if (typeof role === 'number') {
-    // .NET UserRole: 0=Admin, 1=Dispatcher, 2=FleetManager, 3=Accountant, 4=Driver, 5=Shipper
-    const byIndex: UserRole[] = [
-      'Admin',
-      'Dispatcher',
-      'FleetManager',
-      'Accountant',
-      'Driver',
-      'Shipper',
-    ];
-    return byIndex[role] ?? 'Shipper';
+    // .NET UserRole enum: 1=Admin, 2=Dispatcher, 3=Accountant, 4=FleetManager, 5=Driver, 6=Shipper
+    const byNumber: Record<number, UserRole> = {
+      1: 'Admin',
+      2: 'Dispatcher',
+      3: 'Accountant',
+      4: 'FleetManager',
+      5: 'Driver',
+      6: 'Shipper',
+    };
+    return byNumber[role] ?? 'Shipper';
+  }
+  const numeric = Number(role);
+  if (!Number.isNaN(numeric) && Number.isInteger(numeric) && role.trim() !== '') {
+    return normalizeRole(numeric);
   }
   const normalized = role.trim().toLowerCase().replace(/[\s_-]/g, '');
   const match = (Object.keys(ROLE_PERMISSIONS) as UserRole[]).find(
@@ -134,6 +138,38 @@ export function normalizeRole(role: string | number | undefined | null): UserRol
   );
   return match ?? 'Shipper';
 }
+
+export const TAB_PERMISSIONS: Record<string, Permission> = {
+  dashboard: 'dashboard.view',
+  commerce: 'orders.view',
+  orders: 'orders.view',
+  dispatch: 'dispatch.view',
+  operations: 'trips.view',
+  trips: 'trips.view',
+  'fleet-map': 'fleetMap.view',
+  delivery: 'trips.view',
+  safety: 'telematics.view',
+  telematics: 'telematics.view',
+  'hos-detention': 'hos.view',
+  regulations: 'regulations.view',
+  fleet: 'vehicles.view',
+  vehicles: 'vehicles.view',
+  drivers: 'drivers.view',
+  driver: 'drivers.view',
+  fuel: 'fuel.view',
+  'axle-load': 'axleLoad.calculate',
+  partners: 'customers.view',
+  finance: 'invoices.view',
+  customers: 'customers.view',
+  vetc: 'tolls.view',
+  invoices: 'invoices.view',
+  pnl: 'pnl.view',
+  subscriptions: 'subscriptions.view',
+  admin: 'settings.view',
+  users: 'users.view',
+  audit: 'audit.view',
+  settings: 'settings.view',
+};
 
 /** Tra ve danh sach quyen cua vai tro. */
 export function getRolePermissions(role: string | number | undefined | null): Permission[] {

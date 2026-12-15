@@ -1,19 +1,24 @@
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using VDBus.Application.DTOs.Telematics;
 
 namespace VDBus.Api.Hubs;
 
+[Authorize]
 public class TelematicsHub : Hub
 {
     public async Task JoinTenantFleet(string tenantId)
     {
-        await Groups.AddToGroupAsync(Context.ConnectionId, $"tenant_{tenantId}");
+        var claimTenant = Context.User?.FindFirst("tenant_id")?.Value;
+        var targetTenant = !string.IsNullOrWhiteSpace(claimTenant) ? claimTenant : tenantId;
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"tenant_{targetTenant}");
     }
 
     public async Task LeaveTenantFleet(string tenantId)
     {
-        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"tenant_{tenantId}");
+        var claimTenant = Context.User?.FindFirst("tenant_id")?.Value;
+        var targetTenant = !string.IsNullOrWhiteSpace(claimTenant) ? claimTenant : tenantId;
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"tenant_{targetTenant}");
     }
 
     public async Task TrackVehicle(string vehiclePlate)

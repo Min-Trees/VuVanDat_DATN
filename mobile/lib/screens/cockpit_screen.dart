@@ -2,6 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/theme/theme.dart';
 import '../core/sync/sync_queue.dart';
+import 'package:geolocator/geolocator.dart';
+
+import '../services/api_service.dart';
+import '../services/location_service.dart';
 import 'document_wallet_screen.dart';
 import 'fuel_entry_screen.dart';
 
@@ -24,10 +28,18 @@ class CockpitScreen extends StatefulWidget {
   final String vehiclePlate;
   final String driverName;
 
+  /// Id phương tiện (GUID) để gửi telemetry lên backend.
+  final String? vehicleId;
+
+  /// Id tài xế (GUID) để gửi telemetry lên backend.
+  final String? driverId;
+
   const CockpitScreen({
     super.key,
     this.vehiclePlate = '43C-189.24',
     this.driverName = 'Nguyễn Văn Tuấn',
+    this.vehicleId,
+    this.driverId,
   });
 
   @override
@@ -45,10 +57,29 @@ class _CockpitScreenState extends State<CockpitScreen> {
   bool _isResting = false;
   int _restMinutesElapsed = 0;
   Timer? _ticker;
+  Timer? _telemetryTicker;
+
+  /// Vị trí hiện tại: GPS thật nếu có quyền, ngược lại fallback mô phỏng Đà Nẵng.
+  double _currentLat = 16.0745;
+  double _currentLng = 108.163;
+  double _headingDegrees = 145.0;
+  bool _hasRealGps = false;
+  StreamSubscription<Position>? _gpsSubscription;
+
+  /// Thời điểm gửi telemetry thành công gần nhất.
+  DateTime? _lastTelemetryAtUtc;
+
+  /// Bật/tắt việc đẩy telemetry định kỳ lên backend.
+  bool _telemetryEnabled = true;
+
+  /// Cảnh báo lệnh dừng xe / neo bãi vượt giờ miễn phí từ backend.
+  List<Map<String, dynamic>> _detentions = const [];
 
   @override
   void initState() {
     super.initState();
+    _loadDetentions();
+    unawaited(_initRealGps());
     _ticker = Timer.periodic(const Duration(seconds: 4), (timer) {
       if (!mounted) return;
       setState(() {
@@ -59,19 +90,90 @@ class _CockpitScreenState extends State<CockpitScreen> {
             _isResting = false;
             _rawSpeedKmh = 45.0;
           }
-        } else {
-          // Jitter raw speed slightly
+        } else if (!_hasRealGps) {
+          // Chỉ mô phỏng di chuyển khi chưa có GPS thật.
           if (_rawSpeedKmh > 0) {
-            _rawSpeedKmh = (_rawSpeedKmh + (DateTime.now().second % 3 - 1)).clamp(0.0, 85.0);
+            _rawSpeedKmh = (_rawSpeedKmh + (DateTime.now().second % 3 - 1))
+                .clamp(0.0, 85.0);
+            _currentLat += 0.00045;
+            _currentLng += 0.00035;
           }
         }
       });
     });
+
+    // Đẩy telemetry vị trí lên backend định kỳ (mỗi 5 giây khi đang vận hành).
+    _telemetryTicker = Timer.periodic(const Duration(seconds: 5), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      _pushTelemetry();
+    });
+  }
+
+  Future<void> _initRealGps() async {
+    final location = LocationService();
+    await location.startListening();
+    _gpsSubscription ??= location.positionStream.listen(_applyRealPosition);
+    final current =
+        location.lastPosition ?? await location.getCurrentPosition();
+    if (current != null && mounted) _applyRealPosition(current);
+  }
+
+  void _applyRealPosition(Position position) {
+    if (!mounted) return;
+    final speedKmh = position.speed.isFinite && position.speed > 0
+        ? position.speed * 3.6
+        : 0.0;
+    setState(() {
+      _currentLat = position.latitude;
+      _currentLng = position.longitude;
+      if (position.heading.isFinite) _headingDegrees = position.heading;
+      _rawSpeedKmh = speedKmh;
+      _hasRealGps = true;
+    });
+  }
+
+  /// Gửi vị trí lên `POST /api/v1/telematics/ingest` (GPS thật: isSimulated=false).
+  Future<void> _pushTelemetry() async {
+    if (!_telemetryEnabled) return;
+
+    final vehicleId = widget.vehicleId ?? await ApiService.getVehicleId();
+    if (vehicleId == null || vehicleId.isEmpty) return;
+
+    final filteredSpeed = GpsFilter.filterSpeed(_rawSpeedKmh);
+    final payload = {
+      'vehicleId': vehicleId,
+      'latitude': _currentLat,
+      'longitude': _currentLng,
+      'speedKmh': filteredSpeed.round(),
+      'headingDegrees': _headingDegrees.round(),
+      'recordedAtUtc': DateTime.now().toUtc().toIso8601String(),
+      'isSimulated': !_hasRealGps,
+    };
+
+    final result = await ApiService.ingestTelemetry(payload);
+    if (!mounted) return;
+
+    if (result.isSuccess) {
+      setState(() {
+        _lastTelemetryAtUtc = DateTime.now().toUtc();
+      });
+    } else if (result.statusCode == null) {
+      // Mất mạng -> đưa vào hàng đợi để gửi bù sau.
+      await SyncQueueService().enqueue(
+        actionType: SyncAction.ingestTelemetry,
+        payload: payload,
+      );
+    }
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
+    _telemetryTicker?.cancel();
+    _gpsSubscription?.cancel();
     super.dispose();
   }
 
@@ -95,33 +197,82 @@ class _CockpitScreenState extends State<CockpitScreen> {
     });
   }
 
-  void _handleSosEmergency() {
-    final syncQueue = SyncQueueService();
-    syncQueue.enqueue(
-      actionType: 'SOS_EMERGENCY_BROADCAST',
-      payload: {
-        'vehiclePlate': widget.vehiclePlate,
-        'driverName': widget.driverName,
-        'lat': 16.0544,
-        'lng': 108.2022,
-        'timestampUtc': DateTime.now().toUtc().toIso8601String(),
-        'alertType': 'COLLISION_OR_BREAKDOWN',
-      },
-    );
+  /// Tải cảnh báo neo xe bến bãi (`GET /geofences/detention-records`).
+  Future<void> _loadDetentions() async {
+    final records = await ApiService.getDetentionRecords();
+    if (!mounted) return;
+    setState(() {
+      _detentions = records;
+    });
+  }
+
+  /// Gửi tín hiệu SOS lên Trung tâm điều hành.
+  ///
+  /// Ưu tiên gửi thẳng qua API; nếu mất mạng thì đưa vào SyncQueue để
+  /// phát lại sau (SOS vẫn được ghi nhận đầy đủ khi có kết nối).
+  Future<void> _handleSosEmergency() async {
+    final vehicleId = widget.vehicleId ?? await ApiService.getVehicleId();
+    final driverId = widget.driverId ?? await ApiService.getDriverId();
+
+    final payload = {
+      if (vehicleId != null && vehicleId.isNotEmpty) 'vehicleId': vehicleId,
+      'licensePlate': widget.vehiclePlate,
+      if (driverId != null && driverId.isNotEmpty) 'driverId': driverId,
+      'driverName': widget.driverName,
+      'latitude': _currentLat,
+      'longitude': _currentLng,
+      'emergencyType': 'COLLISION_OR_BREAKDOWN',
+      'description':
+          'Tài xế phát tín hiệu SOS khẩn cấp từ ứng dụng di động VDBus.',
+    };
+
+    final result = await ApiService.sendSosEmergency(payload);
+
+    String message;
+    bool sent = false;
+
+    if (result.isSuccess) {
+      sent = true;
+      message =
+          'Tọa độ ${_currentLat.toStringAsFixed(4)}, ${_currentLng.toStringAsFixed(4)} '
+          'và thông tin khẩn cấp đã được phát tới Trung tâm điều hành VDBus TMS.';
+    } else if (result.statusCode == null) {
+      // Mất mạng -> lưu vào hàng đợi để phát lại.
+      await SyncQueueService().enqueue(
+        actionType: SyncAction.sosEmergencyBroadcast,
+        payload: payload,
+      );
+      sent = true;
+      message =
+          'Không có kết nối mạng. Tín hiệu SOS đã được lưu vào hàng đợi và sẽ '
+          'tự động phát tới Trung tâm điều hành ngay khi có mạng 4G.';
+    } else {
+      message = 'Không gửi được SOS: ${result.error}';
+    }
+
+    if (!mounted) return;
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: VDBusColors.errorText, size: 24),
-            SizedBox(width: 8),
-            Text('TÍN HIỆU SOS ĐÃ PHÁT', style: TextStyle(fontWeight: FontWeight.bold, color: VDBusColors.errorText)),
+            Icon(
+              sent ? Icons.warning_amber_rounded : Icons.error_outline,
+              color: VDBusColors.errorText,
+              size: 24,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              sent ? 'TÍN HIỆU SOS ĐÃ PHÁT' : 'KHÔNG GỬI ĐƯỢC SOS',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: VDBusColors.errorText,
+              ),
+            ),
           ],
         ),
-        content: const Text(
-          'Tọa độ 16.0544, 108.2022 và thông tin khẩn cấp đã được ghi nhận và phát tới Trung tâm điều hành VDBus TMS và các đội cứu hộ gần nhất.',
-        ),
+        content: Text(message),
         actions: [
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -140,20 +291,25 @@ class _CockpitScreenState extends State<CockpitScreen> {
   Widget build(BuildContext context) {
     final filteredSpeed = GpsFilter.filterSpeed(_rawSpeedKmh);
     final isStationary = GpsFilter.isStationary(_rawSpeedKmh);
-    final remainingMinutes = (_maxContinuousMinutes - _continuousDrivingMinutes).clamp(0, _maxContinuousMinutes);
-    final isTempWarning = _coldChainTemp > _coldChainTargetMax || _coldChainTemp < _coldChainTargetMin;
+    final remainingMinutes = (_maxContinuousMinutes - _continuousDrivingMinutes)
+        .clamp(0, _maxContinuousMinutes);
+    final isTempWarning =
+        _coldChainTemp > _coldChainTargetMax ||
+        _coldChainTemp < _coldChainTargetMin;
 
     Color hosColor;
     String hosAlertText;
     if (_continuousDrivingMinutes >= _maxContinuousMinutes) {
       hosColor = VDBusColors.errorText;
-      hosAlertText = 'VI PHẠM GIỜ LÁI XE: Vui lòng tấp vào lề và nghỉ tối thiểu 15 phút!';
+      hosAlertText =
+          'VI PHẠM GIỜ LÁI XE: Vui lòng tấp vào lề và nghỉ tối thiểu 15 phút!';
     } else if (remainingMinutes <= 15) {
       hosColor = VDBusColors.errorText;
       hosAlertText = 'KHẨN CẤP: Còn dưới 15 phút giờ lái liên tục!';
     } else if (remainingMinutes <= 30) {
       hosColor = VDBusColors.warningText;
-      hosAlertText = 'CẢNH BÁO: Còn $remainingMinutes phút trước khi hết giờ lái.';
+      hosAlertText =
+          'CẢNH BÁO: Còn $remainingMinutes phút trước khi hết giờ lái.';
     } else {
       hosColor = VDBusColors.successText;
       hosAlertText = 'An toàn: Còn $remainingMinutes phút giờ lái liên tục.';
@@ -171,16 +327,24 @@ class _CockpitScreenState extends State<CockpitScreen> {
               border: Border.all(color: VDBusColors.mockText),
               borderRadius: BorderRadius.circular(4),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.satellite_alt_outlined, size: 14, color: VDBusColors.mockText),
-                SizedBox(width: 4),
+                Icon(
+                  Icons.satellite_alt_outlined,
+                  size: 14,
+                  color: _hasRealGps
+                      ? VDBusColors.successText
+                      : VDBusColors.mockText,
+                ),
+                const SizedBox(width: 4),
                 Text(
-                  'Mô phỏng GPS & IoT',
+                  _hasRealGps ? 'GPS thật & IoT' : 'Mô phỏng GPS & IoT',
                   style: TextStyle(
                     fontSize: 12,
-                    color: VDBusColors.mockText,
+                    color: _hasRealGps
+                        ? VDBusColors.successText
+                        : VDBusColors.mockText,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -195,6 +359,36 @@ class _CockpitScreenState extends State<CockpitScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_detentions.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: VDBusColors.warningBg,
+                    border: Border.all(color: VDBusColors.warningText),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.timer_off_outlined,
+                        color: VDBusColors.warningText,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Cảnh báo lệnh dừng xe: ${_detentions.length} phiếu neo bãi (${_detentions.first['geofence']?['name'] ?? 'Kho/Bãi'} - ${_detentions.first['detentionMinutes'] ?? 0} phút)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: VDBusColors.warningText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               // Header Card: Driver & Vehicle Info
               Container(
                 padding: const EdgeInsets.all(14),
@@ -211,7 +405,11 @@ class _CockpitScreenState extends State<CockpitScreen> {
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.local_shipping, size: 18, color: VDBusColors.primary),
+                            const Icon(
+                              Icons.local_shipping,
+                              size: 18,
+                              color: VDBusColors.primary,
+                            ),
                             const SizedBox(width: 6),
                             Text(
                               widget.vehiclePlate,
@@ -234,19 +432,32 @@ class _CockpitScreenState extends State<CockpitScreen> {
                       ],
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
-                        color: isStationary ? VDBusColors.subtle : VDBusColors.successBg,
-                        border: Border.all(color: isStationary ? VDBusColors.borderDefault : VDBusColors.successText),
+                        color: isStationary
+                            ? VDBusColors.subtle
+                            : VDBusColors.successBg,
+                        border: Border.all(
+                          color: isStationary
+                              ? VDBusColors.borderDefault
+                              : VDBusColors.successText,
+                        ),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            isStationary ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                            isStationary
+                                ? Icons.pause_circle_outline
+                                : Icons.play_circle_outline,
                             size: 14,
-                            color: isStationary ? VDBusColors.textMuted : VDBusColors.successText,
+                            color: isStationary
+                                ? VDBusColors.textMuted
+                                : VDBusColors.successText,
                           ),
                           const SizedBox(width: 4),
                           Text(
@@ -254,7 +465,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              color: isStationary ? VDBusColors.textMuted : VDBusColors.successText,
+                              color: isStationary
+                                  ? VDBusColors.textMuted
+                                  : VDBusColors.successText,
                             ),
                           ),
                         ],
@@ -325,7 +538,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: isStationary ? VDBusColors.warningText : VDBusColors.textMuted,
+                        color: isStationary
+                            ? VDBusColors.warningText
+                            : VDBusColors.textMuted,
                       ),
                     ),
                   ],
@@ -350,7 +565,11 @@ class _CockpitScreenState extends State<CockpitScreen> {
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.timer_outlined, size: 18, color: VDBusColors.primary),
+                            Icon(
+                              Icons.timer_outlined,
+                              size: 18,
+                              color: VDBusColors.primary,
+                            ),
                             SizedBox(width: 6),
                             Text(
                               'GIỜ LÁI AN TOÀN (HOS NĐ 10/2020)',
@@ -377,7 +596,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
-                        value: (_continuousDrivingMinutes / _maxContinuousMinutes).clamp(0.0, 1.0),
+                        value:
+                            (_continuousDrivingMinutes / _maxContinuousMinutes)
+                                .clamp(0.0, 1.0),
                         minHeight: 12,
                         backgroundColor: VDBusColors.subtle,
                         valueColor: AlwaysStoppedAnimation<Color>(hosColor),
@@ -387,11 +608,12 @@ class _CockpitScreenState extends State<CockpitScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: _continuousDrivingMinutes >= _maxContinuousMinutes
+                        color:
+                            _continuousDrivingMinutes >= _maxContinuousMinutes
                             ? VDBusColors.errorBg
                             : remainingMinutes <= 30
-                                ? VDBusColors.warningBg
-                                : VDBusColors.infoBg,
+                            ? VDBusColors.warningBg
+                            : VDBusColors.infoBg,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -406,7 +628,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                     const SizedBox(height: 12),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _isResting ? VDBusColors.successText : VDBusColors.primary,
+                        backgroundColor: _isResting
+                            ? VDBusColors.successText
+                            : VDBusColors.primary,
                         foregroundColor: VDBusColors.textInverse,
                         minimumSize: const Size.fromHeight(48),
                         shape: RoundedRectangleBorder(
@@ -414,7 +638,10 @@ class _CockpitScreenState extends State<CockpitScreen> {
                         ),
                       ),
                       onPressed: _toggleRest,
-                      icon: Icon(_isResting ? Icons.check_circle : Icons.nightlife, size: 20),
+                      icon: Icon(
+                        _isResting ? Icons.check_circle : Icons.nightlife,
+                        size: 20,
+                      ),
                       label: Text(
                         _isResting
                             ? 'ĐANG NGHỈ NGƠI ($_restMinutesElapsed / 15 PHÚT) - KẾT THÚC'
@@ -444,7 +671,11 @@ class _CockpitScreenState extends State<CockpitScreen> {
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.ac_unit, size: 18, color: VDBusColors.infoText),
+                            Icon(
+                              Icons.ac_unit,
+                              size: 18,
+                              color: VDBusColors.infoText,
+                            ),
                             SizedBox(width: 6),
                             Text(
                               'CHUỖI LẠNH (THÙNG HÀNG)',
@@ -457,10 +688,19 @@ class _CockpitScreenState extends State<CockpitScreen> {
                           ],
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
-                            color: isTempWarning ? VDBusColors.errorBg : VDBusColors.successBg,
-                            border: Border.all(color: isTempWarning ? VDBusColors.errorText : VDBusColors.successText),
+                            color: isTempWarning
+                                ? VDBusColors.errorBg
+                                : VDBusColors.successBg,
+                            border: Border.all(
+                              color: isTempWarning
+                                  ? VDBusColors.errorText
+                                  : VDBusColors.successText,
+                            ),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -468,7 +708,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: isTempWarning ? VDBusColors.errorText : VDBusColors.successText,
+                              color: isTempWarning
+                                  ? VDBusColors.errorText
+                                  : VDBusColors.successText,
                             ),
                           ),
                         ),
@@ -482,7 +724,10 @@ class _CockpitScreenState extends State<CockpitScreen> {
                           children: [
                             const Text(
                               'Nhiệt độ hiện tại',
-                              style: TextStyle(fontSize: 12, color: VDBusColors.textMuted),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: VDBusColors.textMuted,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -490,7 +735,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                               style: TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
-                                color: isTempWarning ? VDBusColors.errorText : VDBusColors.primary,
+                                color: isTempWarning
+                                    ? VDBusColors.errorText
+                                    : VDBusColors.primary,
                               ),
                             ),
                           ],
@@ -499,7 +746,10 @@ class _CockpitScreenState extends State<CockpitScreen> {
                           children: [
                             const Text(
                               'Dải yêu cầu',
-                              style: TextStyle(fontSize: 12, color: VDBusColors.textMuted),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: VDBusColors.textMuted,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -516,7 +766,10 @@ class _CockpitScreenState extends State<CockpitScreen> {
                           children: [
                             const Text(
                               'Máy lạnh',
-                              style: TextStyle(fontSize: 12, color: VDBusColors.textMuted),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: VDBusColors.textMuted,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -524,7 +777,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
-                                color: _isReeferRunning ? VDBusColors.successText : VDBusColors.textMuted,
+                                color: _isReeferRunning
+                                    ? VDBusColors.successText
+                                    : VDBusColors.textMuted,
                               ),
                             ),
                           ],
@@ -550,7 +805,11 @@ class _CockpitScreenState extends State<CockpitScreen> {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.tire_repair, size: 18, color: VDBusColors.primary),
+                        Icon(
+                          Icons.tire_repair,
+                          size: 18,
+                          color: VDBusColors.primary,
+                        ),
                         SizedBox(width: 6),
                         Text(
                           'ÁP SUẤT LỐP TPMS (ĐỊNH MỨC 110 - 120 PSI)',
@@ -586,7 +845,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         side: const BorderSide(color: VDBusColors.primary),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
                       onPressed: () {
                         Navigator.of(context).push(
@@ -599,7 +860,13 @@ class _CockpitScreenState extends State<CockpitScreen> {
                         );
                       },
                       icon: const Icon(Icons.badge_outlined, size: 16),
-                      label: const Text('VÍ GIẤY TỜ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                      label: const Text(
+                        'VÍ GIẤY TỜ',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -608,7 +875,9 @@ class _CockpitScreenState extends State<CockpitScreen> {
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         side: const BorderSide(color: VDBusColors.primary),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
                       onPressed: () {
                         Navigator.of(context).push(
@@ -620,8 +889,17 @@ class _CockpitScreenState extends State<CockpitScreen> {
                           ),
                         );
                       },
-                      icon: const Icon(Icons.local_gas_station_outlined, size: 16),
-                      label: const Text('ĐỔ XĂNG DẦU', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                      icon: const Icon(
+                        Icons.local_gas_station_outlined,
+                        size: 16,
+                      ),
+                      label: const Text(
+                        'ĐỔ XĂNG DẦU',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -631,11 +909,19 @@ class _CockpitScreenState extends State<CockpitScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         backgroundColor: VDBusColors.errorText,
                         foregroundColor: VDBusColors.textInverse,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
                       onPressed: _handleSosEmergency,
                       icon: const Icon(Icons.emergency, size: 16),
-                      label: const Text('SOS KHẨN CẤP', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                      label: const Text(
+                        'SOS KHẨN CẤP',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -647,11 +933,87 @@ class _CockpitScreenState extends State<CockpitScreen> {
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
                 onPressed: _simulateStationary,
                 icon: const Icon(Icons.filter_alt_outlined, size: 18),
-                label: const Text('KIỂM TRA LỌC NHIỄU GPS (ĐẶT TỐC ĐỘ 2.4 KM/H)'),
+                label: const Text(
+                  'KIỂM TRA LỌC NHIỄU GPS (ĐẶT TỐC ĐỘ 2.4 KM/H)',
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Trạng thái telemetry đang gửi lên backend
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: VDBusColors.subtle,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: VDBusColors.borderSubtle),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          _telemetryEnabled
+                              ? Icons.satellite_alt_outlined
+                              : Icons.satellite_alt,
+                          size: 18,
+                          color: _telemetryEnabled
+                              ? VDBusColors.successText
+                              : VDBusColors.textMuted,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Telemetry: '
+                            '${_currentLat.toStringAsFixed(4)}, ${_currentLng.toStringAsFixed(4)}'
+                            ' • ${GpsFilter.filterSpeed(_rawSpeedKmh).toStringAsFixed(0)} km/h',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Switch(
+                          value: _telemetryEnabled,
+                          onChanged: (v) =>
+                              setState(() => _telemetryEnabled = v),
+                        ),
+                      ],
+                    ),
+                    if (_lastTelemetryAtUtc != null) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Lần gửi gần nhất: '
+                          '${_lastTelemetryAtUtc!.toLocal().toString().substring(11, 19)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: VDBusColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _pushTelemetry,
+                        icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                        label: const Text('Gửi vị trí ngay'),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 32),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -666,11 +1028,7 @@ class _TireItem extends StatelessWidget {
   final int psi;
   final int temp;
 
-  const _TireItem({
-    required this.label,
-    required this.psi,
-    required this.temp,
-  });
+  const _TireItem({required this.label, required this.psi, required this.temp});
 
   @override
   Widget build(BuildContext context) {
@@ -678,7 +1036,11 @@ class _TireItem extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VDBusColors.textMuted),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: VDBusColors.textMuted,
+          ),
         ),
         const SizedBox(height: 4),
         Text(
@@ -691,7 +1053,10 @@ class _TireItem extends StatelessWidget {
         ),
         Text(
           '$temp°C',
-          style: const TextStyle(fontSize: 11, color: VDBusColors.textSecondary),
+          style: const TextStyle(
+            fontSize: 11,
+            color: VDBusColors.textSecondary,
+          ),
         ),
       ],
     );

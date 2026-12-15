@@ -1,15 +1,24 @@
 import 'package:flutter/material.dart';
 import '../core/theme/theme.dart';
 import '../core/sync/sync_queue.dart';
+import '../services/api_service.dart';
 
 class FuelEntryScreen extends StatefulWidget {
   final String vehiclePlate;
   final String driverName;
 
+  /// Id phương tiện (GUID) để gửi lên backend.
+  final String? vehicleId;
+
+  /// Id tài xế (GUID) để gửi lên backend.
+  final String? driverId;
+
   const FuelEntryScreen({
     super.key,
     this.vehiclePlate = '43C-189.24',
     this.driverName = 'Nguyễn Văn Tuấn',
+    this.vehicleId,
+    this.driverId,
   });
 
   @override
@@ -23,7 +32,9 @@ class _FuelEntryScreenState extends State<FuelEntryScreen> {
   final _unitPriceController = TextEditingController(text: '22000');
   final _stationController = TextEditingController(text: 'Petrolimex Cửa hàng 12 (Hòa Cầm)');
   bool _isSubmitted = false;
+  bool _isSubmitting = false;
   String? _submittedSyncId;
+  String? _errorMessage;
 
   double get _totalVnd {
     final litres = double.tryParse(_litresController.text) ?? 0.0;
@@ -31,34 +42,87 @@ class _FuelEntryScreenState extends State<FuelEntryScreen> {
     return litres * price;
   }
 
-  void _handleSubmit() {
+  /// Dựng payload đúng theo `CreateFuelRecordRequestDto` của backend.
+  Future<Map<String, dynamic>?> _buildPayload() async {
+    final vehicleId = widget.vehicleId ?? await ApiService.getVehicleId();
+    final driverId = widget.driverId ?? await ApiService.getDriverId();
+    if (vehicleId == null || vehicleId.isEmpty) return null;
+
+    return {
+      'vehicleId': vehicleId,
+      if (driverId != null && driverId.isNotEmpty) 'driverId': driverId,
+      'odometerKm': double.tryParse(_odometerController.text) ?? 0.0,
+      'fuelLitre': double.tryParse(_litresController.text) ?? 0.0,
+      'unitPriceVnd': double.tryParse(_unitPriceController.text) ?? 0.0,
+      'stationName': _stationController.text,
+      'purchasedAtUtc': DateTime.now().toUtc().toIso8601String(),
+      'notes': 'Ghi nhận từ ứng dụng tài xế (${widget.driverName})',
+    };
+  }
+
+  Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final syncQueue = SyncQueueService();
-    final item = syncQueue.enqueue(
-      actionType: 'RECORD_FUEL_PURCHASE',
-      payload: {
-        'vehiclePlate': widget.vehiclePlate,
-        'driverName': widget.driverName,
-        'odometerKm': double.tryParse(_odometerController.text) ?? 0.0,
-        'fuelLitre': double.tryParse(_litresController.text) ?? 0.0,
-        'unitPriceVnd': double.tryParse(_unitPriceController.text) ?? 0.0,
-        'totalAmountVnd': _totalVnd,
-        'stationName': _stationController.text,
-        'recordedAtUtc': DateTime.now().toUtc().toIso8601String(),
-        'hasReceiptPhoto': true,
-      },
-    );
-
     setState(() {
-      _isSubmitted = true;
-      _submittedSyncId = item.id;
+      _isSubmitting = true;
+      _errorMessage = null;
     });
 
+    final payload = await _buildPayload();
+
+    if (payload == null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage =
+            'Không xác định được phương tiện. Vui lòng đăng nhập lại để liên kết xe đang phục vụ.';
+      });
+      return;
+    }
+
+    // Ưu tiên gửi thẳng lên backend; nếu lỗi mạng thì đưa vào hàng đợi offline.
+    final result = await ApiService.recordFuel(payload);
+
+    if (result.isSuccess) {
+      setState(() {
+        _isSubmitting = false;
+        _isSubmitted = true;
+        _submittedSyncId = 'direct';
+      });
+      _showSnackBar('Đã ghi nhận hóa đơn xăng dầu lên hệ thống.', true);
+      return;
+    }
+
+    // Lỗi mạng -> đưa vào SyncQueue để đồng bộ lại sau.
+    final isNetworkError = result.statusCode == null;
+    if (isNetworkError) {
+      final item = await SyncQueueService().enqueue(
+        actionType: SyncAction.recordFuelPurchase,
+        payload: payload,
+      );
+      setState(() {
+        _isSubmitting = false;
+        _isSubmitted = true;
+        _submittedSyncId = item.id;
+      });
+      _showSnackBar(
+        'Mất kết nối. Đã lưu vào hàng đợi offline (ID: ${item.id}), sẽ tự đồng bộ khi có mạng.',
+        true,
+      );
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = false;
+      _errorMessage = result.error;
+    });
+  }
+
+  void _showSnackBar(String message, bool isSuccess) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Đã ghi nhận hóa đơn xăng dầu vào hàng đợi đồng bộ: ${item.id}'),
-        backgroundColor: VDBusColors.primary,
+        content: Text(message),
+        backgroundColor: isSuccess ? VDBusColors.successText : VDBusColors.error,
       ),
     );
   }
@@ -316,7 +380,7 @@ class _FuelEntryScreenState extends State<FuelEntryScreen> {
                               style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                             ),
                             Text(
-                              'Đã chụp ảnh hóa đơn từ camera (Mô phỏng đính kèm)',
+                              'Ảnh hóa đơn VAT cây xăng sẽ được đính kèm khi gửi hóa đơn điện tử',
                               style: TextStyle(fontSize: 11, color: VDBusColors.textSecondary),
                             ),
                           ],
@@ -343,19 +407,66 @@ class _FuelEntryScreenState extends State<FuelEntryScreen> {
                   width: double.infinity,
                   height: 48,
                   child: ElevatedButton.icon(
-                    onPressed: _handleSubmit,
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 20),
-                    label: const Text(
-                      'Xác Nhận & Lưu Hàng Đợi Ngoại Tuyến',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                    onPressed: _isSubmitting ? null : _handleSubmit,
+                    icon: _isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: VDBusColors.textInverse,
+                            ),
+                          )
+                        : const Icon(Icons.cloud_upload_outlined, size: 20),
+                    label: Text(
+                      _isSubmitting
+                          ? 'Đang gửi lên hệ thống...'
+                          : 'Xác Nhận Ghi Nhận Nhiên Liệu',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: VDBusColors.primary,
                       foregroundColor: VDBusColors.textInverse,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                 ),
+
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: VDBusColors.errorBg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: VDBusColors.error),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: VDBusColors.error,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: VDBusColors.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 if (_isSubmitted) ...[
                   const SizedBox(height: 16),
@@ -367,8 +478,13 @@ class _FuelEntryScreenState extends State<FuelEntryScreen> {
                       border: Border.all(color: VDBusColors.successText),
                     ),
                     child: Text(
-                      'Thành công: Đã đưa vào SyncQueue (ID: $_submittedSyncId). Dữ liệu sẽ tự động đồng bộ về TMS ngay khi có mạng 4G.',
-                      style: const TextStyle(fontSize: 12, color: VDBusColors.successText),
+                      _submittedSyncId == 'direct'
+                          ? 'Thành công: Hóa đơn nhiên liệu đã được ghi nhận trên hệ thống TMS.'
+                          : 'Thành công: Đã đưa vào SyncQueue (ID: $_submittedSyncId). Dữ liệu sẽ tự động đồng bộ về TMS ngay khi có mạng 4G.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: VDBusColors.successText,
+                      ),
                     ),
                   ),
                 ],

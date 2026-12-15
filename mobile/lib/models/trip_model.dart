@@ -8,6 +8,7 @@ enum TripStep {
 }
 
 class TripStop {
+  final String id;
   final int order;
   final String type; // 'Pickup' or 'Delivery'
   final String address;
@@ -16,7 +17,12 @@ class TripStop {
   final DateTime scheduledTime;
   final bool isCompleted;
 
+  /// Toa do GPS cua diem dung (neu backend co).
+  final double? latitude;
+  final double? longitude;
+
   const TripStop({
+    this.id = '',
     required this.order,
     required this.type,
     required this.address,
@@ -24,6 +30,8 @@ class TripStop {
     required this.contactPhone,
     required this.scheduledTime,
     this.isCompleted = false,
+    this.latitude,
+    this.longitude,
   });
 }
 
@@ -55,23 +63,26 @@ class DriverTrip {
   });
 
   DriverTrip copyWith({
+    String? id,
     String? tripCode,
+    String? orderId,
+    String? orderCode,
     String? vehiclePlate,
     TripStep? currentStep,
     List<TripStop>? stops,
+    bool? isSimulated,
   }) {
     return DriverTrip(
-      id: id,
+      id: id ?? this.id,
       tripCode: tripCode ?? this.tripCode,
-      orderId: orderId,
-      orderCode: orderCode,
+      orderId: orderId ?? this.orderId,
+      orderCode: orderCode ?? this.orderCode,
       vehiclePlate: vehiclePlate ?? this.vehiclePlate,
       vehicleModel: vehicleModel,
       totalWeightKg: totalWeightKg,
       totalVolumeCbm: totalVolumeCbm,
       stops: stops ?? this.stops,
       currentStep: currentStep ?? this.currentStep,
-      isSimulated: isSimulated,
+      isSimulated: isSimulated ?? this.isSimulated,
     );
-  }
-}
+  }}
