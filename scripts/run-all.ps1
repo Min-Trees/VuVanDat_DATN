@@ -194,14 +194,23 @@ if (-not $NoMobile) {
     $adb = $AdbExe
     $sdkRoot = if ($AdbExe) { Split-Path -Parent (Split-Path -Parent $AdbExe) } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
     $emulatorExe = Join-Path $sdkRoot 'emulator\emulator.exe'
-    if ($adb -and (& $adb devices 2>&1 | Select-String 'emulator-\d+\s+device')) {
+    # adb ghi "daemon not running" ra stderr -> $ErrorActionPreference=Stop se throw.
+    # cmd /c + 2>n1 chặn stderr, chi lay stdout danh sach device.
+    function Get-AdbDevices {
+        if (-not $script:AdbExe) { return '' }
+        try {
+            $out = & cmd /c "`"$script:AdbExe`" devices 2>nul"
+            return ($out -join "`n")
+        } catch { return '' }
+    }
+    if ($adb -and (Get-AdbDevices | Select-String 'emulator-\d+\s+device')) {
         Write-Ok 'Emulator da chay (emulator-5554)'
     } elseif (Test-Path $emulatorExe) {
         Write-Host '    -> Khoi dong AVD Pixel_5...' -ForegroundColor White
         Start-Background $emulatorExe '-avd Pixel_5' (Split-Path $emulatorExe) 'emulator'
         for ($i = 0; $i -lt 90; $i++) {
             Start-Sleep -Seconds 2
-            if (& $adb devices 2>&1 | Select-String 'emulator-\d+\s+device') { Write-Ok "Emulator ready (${i}x2s)"; break }
+            if (Get-AdbDevices | Select-String 'emulator-\d+\s+device') { Write-Ok "Emulator ready (${i}x2s)"; break }
         }
     } else { Write-Warn2 'Khong tim thay adb/emulator - bo qua mobile' }
 
