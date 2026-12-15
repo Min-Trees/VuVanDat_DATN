@@ -17,7 +17,8 @@ param(
     [switch]$NoSeed,     # Bo qua buoc seed database
     [switch]$NoMobile,   # Bo qua emulator + Flutter app
     [switch]$Restart,    # Stop process/service cu trước khi start lai
-    [string]$DbPassword = 'vdbus_secret_password_change_in_prod'
+    [string]$DbPassword = 'vdbus_secret_password_change_in_prod',
+    [string]$PostgresPassword = 'postgres'  # password postgres de tao role/DB lan dau
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,15 +99,33 @@ if ($pgSvc.Status -ne 'Running') { Start-Service $pgSvc.Name; Write-Ok "Started 
 else { Write-Ok "PostgreSQL da chay ($($pgSvc.Name))" }
 Wait-Port 5432 20 'PostgreSQL' | Out-Null
 
+# Tu dong tim psql.exe (khong can PATH)
+$script:psqlExe = @(
+    (Get-Command psql.exe -ErrorAction SilentlyContinue).Source,
+    'C:\Program Files\PostgreSQL\17\bin\psql.exe',
+    'C:\Program Files\PostgreSQL\16\bin\psql.exe',
+    'C:\Program Files\PostgreSQL\15\bin\psql.exe'
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $script:psqlExe) { throw 'Khong tim thay psql.exe' }
+Write-Ok "psql: $script:psqlExe"
+
+# Kiem tra DB ton tai; neu chua thi tu dong chay setup-local-db.sql bang user postgres
+$env:PGPASSWORD = $DbPassword
+$dbCheck = & $script:psqlExe -h localhost -p 5432 -U vdbus_admin -d vdbus_logistics -At -c 'SELECT 1' 2>&1
+if ($LASTEXITCODE -ne 0) {
+    Write-Warn2 'Chua co database/role - dang tu dong setup bang user postgres...'
+    $env:PGPASSWORD = $PostgresPassword
+    $setupSql = Join-Path $PSScriptRoot 'setup-local-db.sql'
+    & $script:psqlExe -h localhost -p 5432 -U postgres -v ON_ERROR_STOP=1 -f $setupSql 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Setup DB that bai. Thu lai: psql -U postgres -f scripts\setup-local-db.sql" }
+    Write-Ok 'Da tao role vdbus_admin + database vdbus_logistics'
+    $env:PGPASSWORD = $DbPassword
+}
+
 # ------------------------------------------------------------------ 2. SEED
 if (-not $NoSeed) {
     Write-Step '2/5 Seed database'
-    $psql = @(
-        'C:\Program Files\PostgreSQL\17\bin\psql.exe',
-        'C:\Program Files\PostgreSQL\16\bin\psql.exe',
-        'C:\Program Files\PostgreSQL\15\bin\psql.exe'
-    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if (-not $psql) { throw 'Khong tim thay psql.exe' }
+    $psql = $script:psqlExe
 
     $env:PGPASSWORD = $DbPassword
     $dbArgs = @('-h','localhost','-p','5432','-U','vdbus_admin','-d','vdbus_logistics')

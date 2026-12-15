@@ -24,23 +24,22 @@ Sau khi cài:
 
 ---
 
-## 2. Clone & cấu hình database
+## 2. Clone & cài dependency
 
 ```powershell
 git clone https://github.com/Min-Trees/VuVanDat_DATN.git
 cd VuVanDat_DATN
-
-# Cài dependency JS (monorepo)
 npm install
-
-# Tạo role + database (chạy bằng user postgres)
-$env:PGPASSWORD = '<password postgres của bạn>'
-psql -U postgres -f scripts\setup-local-db.sql
 ```
 
-`scripts/setup-local-db.sql` tạo database `vdbus_logistics` và role `vdbus_admin` với mật khẩu `vdbus_secret_password_change_in_prod` — khớp với `backend/src/VDBus.Api/appsettings.json`.
+**Không cần chạy `psql` thủ công.** Script `run-all.ps1` tự:
+- dò `psql.exe` trong PATH và `C:\Program Files\PostgreSQL\{17,16,15}\bin`,
+- kiểm tra database `vdbus_logistics`; nếu chưa có thì tự chạy `scripts/setup-local-db.sql` bằng user `postgres` để tạo role `vdbus_admin` + DB.
 
-> **Quan trọng:** nếu bạn đổi mật khẩu DB, phải sửa cả `appsettings.json` và truyền tham số `-DbPassword` cho script (xem bên dưới).
+> Nếu password user `postgres` của bạn không phải `postgres`, truyền `-PostgresPassword 'mat_khau_cua_ban'`.
+> Nếu bạn đổi password DB, sửa `appsettings.json` và truyền `-DbPassword 'mat_khau_moi'`.
+
+>`setup-local-db.sql` tạo role `vdbus_admin` với mật khẩu `vdbus_secret_password_change_in_prod` — khớp với `backend/src/VDBus.Api/appsettings.json`
 
 ---
 
@@ -71,6 +70,7 @@ Logs được ghi trong thư mục `logs\` (`backend.out.log`, `web-admin.out.lo
 | `... -NoMobile` | Bỏ qua emulator + Flutter (chạy web/API) |
 | `... -Restart` | Dừng process backend cũ trước khi start lại |
 | `... -DbPassword 'mat_khau_khac'` | Dùng mật khẩu DB khác |
+| `... -PostgresPassword 'mat_khau'` | Password user `postgres` để tự tạo role/DB lần đầu |
 
 Ví dụ reset demo hoàn chỉnh:
 
@@ -88,8 +88,8 @@ Test-NetConnection localhost -Port 5000
 Test-NetConnection localhost -Port 3000
 Test-NetConnection localhost -Port 3001
 
-# Đếm bảng có dữ liệu (psql)
-psql -h localhost -U vdbus_admin -d vdbus_logistics -c "SELECT count(*) FROM pg_stat_user_tables WHERE n_live_tup > 0"
+# Đếm bảng có dữ liệu (dùng đường dẫn đầy đủ vì psql không có trong PATH)
+& 'C:\Program Files\PostgreSQL\17\bin\psql.exe' -h localhost -U vdbus_admin -d vdbus_logistics -c "SELECT count(*) FROM pg_stat_user_tables WHERE n_live_tup > 0"
 # Kết quả mong đợi: 99-104 (104 nếu chạy thêm generate_empty_seed.py + seed-all-empty-auto.sql)
 ```
 
@@ -109,5 +109,7 @@ Tài khoản demo (password chung `AdminPassword123!`):
 | Web không lên đúng port | Xóa `node_modules\.vite`, chạy lại script; script truyền `--config` tường minh |
 | `Không tìm thấy Flutter SDK` | Đặt `FLUTTER_ROOT` hoặc thêm `flutter` vào PATH |
 | `Không tìm thấy adb/emulator` | Đặt `ANDROID_HOME`, cài Android SDK Platform-Tools + Emulator |
-| Seed báo lỗi khi chạy lại | Dùng `-Fresh` để reset sạch rồi seed lại |
+| `psql : not recognized` | Bình thường — `psql` không nằm trong PATH. Dùng đường dẫn đầy đủ `C:\Program Files\PostgreSQL\17\bin\psql.exe`, hoặc để script tự dò (khuyến nghị). |
+| `Không tìm thấy psql.exe` | Cài PostgreSQL 17/16/15 theo đường dẫn mặc định, hoặc thêm thư mục `bin` vào PATH |
+| `Setup DB that bai` | Truyền đúng `-PostgresPassword`, hoặc chạy tay: `& 'C:\Program Files\PostgreSQL\17\bin\psql.exe' -U postgres -f scripts\setup-local-db.sql` |
 | App mobile không gọi được API | Kiểm tra `mobile/lib/services/api_service.dart` — baseUrl dùng `10.0.2.2:5000` cho emulator; đảm bảo backend đang LISTEN ở 5000 |
