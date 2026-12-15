@@ -71,11 +71,10 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
         zoomControl: true,
       });
 
-      // CartoDB Positron: CDN on dinh hon tile.openstreetmap.org (khong can API key)
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-        maxZoom: 20,
-        subdomains: 'abcd',
-        attribution: '&copy; OpenStreetMap contributors &copy; CARTO | VDBus TMS GIS',
+      // OSM-style tiles qua mirror openstreetmap.de (tile.openstreetmap.org bi chan DNS o mot so may)
+      L.tileLayer('https://tile.openstreetmap.de/tiles/osmde/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap contributors | VDBus TMS GIS',
       }).addTo(map);
 
       markersLayerRef.current = L.layerGroup().addTo(map);
