@@ -51,9 +51,9 @@ powershell -ExecutionPolicy Bypass -File scripts\run-all.ps1
 
 Lệnh trên tự động:
 
-1. Khởi động service PostgreSQL nếu chưa chạy.
-2. Seed database: `seed-master-data.sql` → `seed-incidents.sql` → `seed-business-real.sql`.
-3. Backend API tại **http://localhost:5000**.
+1. Khởi động service PostgreSQL, dò `psql.exe`, tạo DB nếu chưa có.
+2. **Khởi động Backend trước** để `SchemaBootstrapper` tạo 104 bảng, và đợi schema sẵn sàng.
+3. Seed database: `seed-master-data.sql` → `seed-incidents.sql` → `seed-business-real.sql`.
 4. Web Admin tại **http://localhost:3000**, Web Shipper tại **http://localhost:3001**.
 5. Khởi động AVD `Pixel_5` nếu chưa có, rồi cài/chạy app Flutter driver.
 
@@ -109,6 +109,7 @@ Tài khoản demo (password chung `AdminPassword123!`):
 | Web không lên đúng port | Xóa `node_modules\.vite`, chạy lại script; script truyền `--config` tường minh |
 | `Không tìm thấy Flutter SDK` | Đặt `FLUTTER_ROOT` hoặc thêm `flutter` vào PATH |
 | `Không tìm thấy adb/emulator` | Đặt `ANDROID_HOME`, cài Android SDK Platform-Tools + Emulator |
+| `relation "ChecklistItems" does not exist` | Đã sửa trong script: backend khởi động và tạo schema **trước** khi seed. Nếu vẫn gặp, chạy `-Restart` để backend bootstrap lại. |
 | `psql : not recognized` | Bình thường — `psql` không nằm trong PATH. Dùng đường dẫn đầy đủ `C:\Program Files\PostgreSQL\17\bin\psql.exe`, hoặc để script tự dò (khuyến nghị). |
 | `Không tìm thấy psql.exe` | Cài PostgreSQL 17/16/15 theo đường dẫn mặc định, hoặc thêm thư mục `bin` vào PATH |
 | `Setup DB that bai` | Truyền đúng `-PostgresPassword`, hoặc chạy tay: `& 'C:\Program Files\PostgreSQL\17\bin\psql.exe' -U postgres -f scripts\setup-local-db.sql` |

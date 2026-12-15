@@ -92,7 +92,7 @@ function Start-Background($filePath, $argsText, $workDir, $logName) {
 }
 
 # ------------------------------------------------------------------ 1. DB
-Write-Step '1/5 Khoi dong PostgreSQL'
+Write-Step '1/6 Khoi dong PostgreSQL'
 $pgSvc = Get-Service -Name 'postgresql-x64-*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $pgSvc) { throw 'Khong tim thay service PostgreSQL' }
 if ($pgSvc.Status -ne 'Running') { Start-Service $pgSvc.Name; Write-Ok "Started $($pgSvc.Name)" }
@@ -122,9 +122,33 @@ if ($LASTEXITCODE -ne 0) {
     $env:PGPASSWORD = $DbPassword
 }
 
+# ------------------------------------------------------------------ 2. BACKEND (truoc seed de tao schema)
+Write-Step '2/6 Khoi dong Backend API (port 5000) - tao schema DB'
+if ($Restart -and (Test-Port 5000)) {
+    Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue |
+        ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+}
+if (-not (Test-Port 5000)) {
+    Start-Background 'dotnet' 'run --no-launch-profile --urls http://localhost:5000' `
+        (Join-Path $Root 'backend\src\VDBus.Api') 'backend'
+    Wait-Port 5000 120 'Backend API' | Out-Null
+} else { Write-Ok 'Backend da chay san' }
+
+# Doi schema duoc tao boi SchemaBootstrapper (truy van bang ChecklistItems)
+$schemaReady = $false
+for ($i = 0; $i -lt 120; $i++) {
+    $env:PGPASSWORD = $DbPassword
+    $chk = & $script:psqlExe -h localhost -p 5432 -U vdbus_admin -d vdbus_logistics -At `
+        -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='ChecklistItems'" 2>&1
+    if ([int]$chk -ge 1) { $schemaReady = $true; Write-Ok "Schema san sang (${i}s)"; break }
+    Start-Sleep -Seconds 1
+}
+if (-not $schemaReady) { throw 'Schema khong duoc tao sau 120s - kiem tra logs\backend.err.log' }
+
 # ------------------------------------------------------------------ 2. SEED
 if (-not $NoSeed) {
-    Write-Step '2/5 Seed database'
+    Write-Step '3/6 Seed database'
     $psql = $script:psqlExe
 
     $env:PGPASSWORD = $DbPassword
@@ -155,21 +179,8 @@ if (-not $NoSeed) {
     Write-Ok "Bang co du lieu: $counts / 104"
 }
 
-# ------------------------------------------------------------------ 3. BACKEND
-Write-Step '3/5 Khoi dong Backend API (port 5000)'
-if ($Restart -and (Test-Port 5000)) {
-    Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue |
-        ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 2
-}
-if (-not (Test-Port 5000)) {
-    Start-Background 'dotnet' 'run --no-launch-profile --urls http://localhost:5000' `
-        (Join-Path $Root 'backend\src\VDBus.Api') 'backend'
-    Wait-Port 5000 60 'Backend API' | Out-Null
-} else { Write-Ok 'Backend da chay san' }
-
 # ------------------------------------------------------------------ 4. WEB
-Write-Step '4/5 Khoi dong Web Admin (3000) + Web Shipper (3001)'
+Write-Step '4/6 Khoi dong Web Admin (3000) + Web Shipper (3001)'
 foreach ($app in @(@{Port=3000; Dir='web\admin'; Name='web-admin'}, @{Port=3001; Dir='web\shipper'; Name='web-shipper'})) {
     if (Test-Port $app.Port) { Write-Ok "$($app.Name) da chay san"; continue }
     Start-Background 'npm' @($app.Port, (Join-Path $Root "$($app.Dir)\vite.config.ts")) `
@@ -179,7 +190,7 @@ foreach ($app in @(@{Port=3000; Dir='web\admin'; Name='web-admin'}, @{Port=3001;
 
 # ------------------------------------------------------------------ 5. MOBILE
 if (-not $NoMobile) {
-    Write-Step '5/5 Khoi dong Emulator + Flutter driver app'
+    Write-Step '5/6 Khoi dong Emulator + Flutter driver app'
     $adb = $AdbExe
     $sdkRoot = if ($AdbExe) { Split-Path -Parent (Split-Path -Parent $AdbExe) } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
     $emulatorExe = Join-Path $sdkRoot 'emulator\emulator.exe'
