@@ -59,6 +59,26 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const polylinesLayerRef = useRef<L.LayerGroup | null>(null);
   const circlesLayerRef = useRef<L.LayerGroup | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+
+  // Danh sach tile server du phong: thu lan luot neu domain bi chan DNS o may khach.
+  const TILE_SOURCES = [
+    {
+      url: 'https://tile.openstreetmap.de/tiles/osmde/{z}/{x}/{y}.png',
+      attribution: '&copy; OpenStreetMap contributors | VDBus TMS GIS',
+      maxZoom: 19,
+    },
+    {
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      attribution: 'Tiles &copy; Esri | VDBus TMS GIS',
+      maxZoom: 18,
+    },
+    {
+      url: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+      attribution: '&copy; OpenStreetMap contributors &copy; CARTO | VDBus TMS GIS',
+      maxZoom: 19,
+    },
+  ];
 
   // 1. Initialize Map instance
   useEffect(() => {
@@ -71,11 +91,31 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
         zoomControl: true,
       });
 
-      // OSM-style tiles qua mirror openstreetmap.de (tile.openstreetmap.org bi chan DNS o mot so may)
-      L.tileLayer('https://tile.openstreetmap.de/tiles/osmde/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© OpenStreetMap contributors | VDBus TMS GIS',
-      }).addTo(map);
+      // Tile layer voi auto-fallback: neu tile loi (DNS chan / API key), chuyen server ke tiep.
+      let sourceIndex = 0;
+      const addTileLayer = () => {
+        if (tileLayerRef.current) {
+          map.removeLayer(tileLayerRef.current);
+          tileLayerRef.current = null;
+        }
+        const src = TILE_SOURCES[sourceIndex];
+        const layer = L.tileLayer(src.url, {
+          maxZoom: src.maxZoom,
+          attribution: src.attribution,
+        });
+        let errorCount = 0;
+        layer.on('tileerror', () => {
+          errorCount += 1;
+          // 3 tile loi lien tiep => nghi ngon nguon hong, chuyen sang fallback
+          if (errorCount >= 3 && sourceIndex < TILE_SOURCES.length - 1) {
+            sourceIndex += 1;
+            addTileLayer();
+          }
+        });
+        layer.addTo(map);
+        tileLayerRef.current = layer;
+      };
+      addTileLayer();
 
       markersLayerRef.current = L.layerGroup().addTo(map);
       polylinesLayerRef.current = L.layerGroup().addTo(map);
