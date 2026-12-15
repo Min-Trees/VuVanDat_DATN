@@ -621,7 +621,7 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: 'https://tile.openstreetmap.de/tiles/osmde/{z}/{x}/{y}.png',
                 userAgentPackageName: 'vn.vdbus.driver',
               ),
               PolylineLayer(
