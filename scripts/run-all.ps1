@@ -43,18 +43,44 @@ function Wait-Port($port, $timeoutSec, $label) {
     return $false
 }
 
+# --- Tu dong tim SDK (de chay duoc tren may khac) ---
+function Resolve-FlutterSdk {
+    if ($env:FLUTTER_ROOT -and (Test-Path (Join-Path $env:FLUTTER_ROOT 'bin\cache\dart-sdk\bin\dart.exe'))) { return $env:FLUTTER_ROOT }
+    $cmd = Get-Command flutter -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $dir = $cmd.Source
+        for ($i = 0; $i -lt 6 -and $dir; $i++) {
+            if (Test-Path (Join-Path $dir 'bin\cache\dart-sdk\bin\dart.exe')) { return $dir }
+            $dir = Split-Path -Parent $dir
+        }
+    }
+    return $null
+}
+function Resolve-Adb {
+    if ($env:ANDROID_HOME) { $p = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'; if (Test-Path $p) { return $p } }
+    $p = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+    if (Test-Path $p) { return $p }
+    $cmd = Get-Command adb.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+$FlutterSdk = Resolve-FlutterSdk
+$AdbExe = Resolve-Adb
+
 function Start-Background($filePath, $argsText, $workDir, $logName) {
     $out = Join-Path $Logs "$logName.out.log"
     $err = Join-Path $Logs "$logName.err.log"
     $exe = $filePath
     if ($filePath -eq 'npm') {
-        $exe = 'C:\Program Files\nodejs\node.exe'
+        $exe = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+        if (-not $exe) { $exe = 'C:\Program Files\nodejs\node.exe' }
         $viteJs = Join-Path $Root 'node_modules\vite\bin\vite.js'
         # argsText da la mang: [port, configPath]
         $arguments = @($viteJs, '--host', '--port', $argsText[0], '--config', $argsText[1])
     } elseif ($filePath -eq 'flutter') {
-        $exe = 'D:\Application\flutter_windows_3.35.5-stable\flutter\bin\cache\dart-sdk\bin\dart.exe'
-        $tool = 'D:\Application\flutter_windows_3.35.5-stable\flutter\packages\flutter_tools\bin\flutter_tools.dart'
+        if (-not $FlutterSdk) { throw 'Khong tim thay Flutter SDK (dat FLUTTER_ROOT hoac them flutter vao PATH)' }
+        $exe = Join-Path $FlutterSdk 'bin\cache\dart-sdk\bin\dart.exe'
+        $tool = Join-Path $FlutterSdk 'packages\flutter_tools\bin\flutter_tools.dart'
         $arguments = @($tool, 'run', '-d', 'emulator-5554', '--no-hot')
     } else { $arguments = @($argsText) }
     $p = Start-Process -FilePath $exe -ArgumentList $arguments `
@@ -135,9 +161,10 @@ foreach ($app in @(@{Port=3000; Dir='web\admin'; Name='web-admin'}, @{Port=3001;
 # ------------------------------------------------------------------ 5. MOBILE
 if (-not $NoMobile) {
     Write-Step '5/5 Khoi dong Emulator + Flutter driver app'
-    $adb = 'C:\Users\npmin\AppData\Local\Android\Sdk\platform-tools\adb.exe'
-    $emulatorExe = 'C:\Users\npmin\AppData\Local\Android\Sdk\emulator\emulator.exe'
-    if ((Test-Path $adb) -and (& $adb devices 2>&1 | Select-String 'emulator-\d+\s+device')) {
+    $adb = $AdbExe
+    $sdkRoot = if ($AdbExe) { Split-Path -Parent (Split-Path -Parent $AdbExe) } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+    $emulatorExe = Join-Path $sdkRoot 'emulator\emulator.exe'
+    if ($adb -and (& $adb devices 2>&1 | Select-String 'emulator-\d+\s+device')) {
         Write-Ok 'Emulator da chay (emulator-5554)'
     } elseif (Test-Path $emulatorExe) {
         Write-Host '    -> Khoi dong AVD Pixel_5...' -ForegroundColor White
