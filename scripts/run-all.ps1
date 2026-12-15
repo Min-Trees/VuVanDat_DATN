@@ -13,7 +13,7 @@
 
 [CmdletBinding()]
 param(
-    [switch]$Fresh,      # TRUNCATE toan bo bang truoc khi seed (can xac nhan)
+    [switch]$Fresh,      # TRUNCATE toan bo bang truoc khi seed (mac dinh KHONG xoa)
     [switch]$NoSeed,     # Bo qua buoc seed database
     [switch]$NoMobile,   # Bo qua emulator + Flutter app
     [switch]$Restart,    # Stop process/service cu trước khi start lai
