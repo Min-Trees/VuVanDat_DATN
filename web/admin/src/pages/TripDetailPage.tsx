@@ -73,7 +73,7 @@ export const TripDetailPage: React.FC<TripDetailPageProps> = ({ tripId, onBack }
       setTrip(data);
       const [hosOverview, pings, expList, chatList] = await Promise.all([
         hosFleetService.getFleetOverview().catch(() => []),
-        apiClient.get(`/telematics/history/${data.vehicleId}`, { params: { take: 15 } }).then((r) => r.data).catch(() => []),
+        apiClient.get(`/telematics/vehicle/${data.vehicleId}/history`, { params: { take: 15 } }).then((r) => r.data).catch(() => []),
         apiClient.get('/transops/trip-expenses', { params: { tripId } }).then((r) => r.data).catch(() => []),
         apiClient.get(`/transops/chat/${tripId}`).then((r) => r.data).catch(() => []),
       ]);

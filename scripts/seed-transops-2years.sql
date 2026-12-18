@@ -8,36 +8,30 @@ SELECT setseed(0.20261216);
 
 BEGIN;
 
--- Clear synthetic operational tables in reverse FK dependency order (keep Schema Tenants & Core Admin safe)
-TRUNCATE TABLE
-  "DriverChatMessages",
-  "PaymentTransactions",
-  "TripExpenses",
-  "PodRecords",
-  "Waybills",
-  "FuelRecords",
-  "TelemetryRecords",
-  "CargoIncidents",
-  "SosRequests",
-  "SafetyAlerts",
-  "MaintenanceOrders",
-  "Stops",
-  "Invoices",
-  "Orders",
-  "Trips",
-  "TariffTiers",
-  "TransportRoutes",
-  "CustomerLocations",
-  "Customers",
-  "Drivers",
-  "Vehicles",
-  "TransitWarehouses",
-  "OrganizationUnits",
-  "RolePermissionEntries"
-CASCADE;
+-- Xoa chi du lieu synthetic cua 2 tenant seed, KHONG TRUNCATE cac bang dung chung.
+-- Mac dinh seed-master-data/seed-fleet-real da nap du lieu that -> khong duoc xoa.
+DELETE FROM "DriverChatMessages" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "PaymentTransactions" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "TripExpenses" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "PodRecords" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "Waybills" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "TelemetryRecords" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "CargoIncidents" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "SosRequests" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "SafetyAlerts" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "Invoices" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "Orders" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "Trips" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "FuelRecords" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "MaintenanceOrders" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "Stops" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "TariffTiers" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "TransportRoutes" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "CustomerLocations" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
+DELETE FROM "RolePermissionEntries" WHERE "TenantId" IN ('a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0','b8e41f00-1122-4333-8444-555566667777');
 
--- Also remove non-core synthetic users while keeping default login users updated cleanly
-DELETE FROM "Users" WHERE "Email" NOT IN ('admin@vdbus.vn');
+-- Khong xoa Users/DMS/Vehicles cua seata khac; chi cap nhat user seed neu trung email.
+-- (seed-master-data/admin va cac user thiet lap boi nguoi dung duoc giu nguyen)
 
 DO $$
 DECLARE
@@ -199,7 +193,8 @@ BEGIN
     NOW() - ((730 - (i * 10)) || ' days')::interval,
     1,
     FALSE
-  FROM generate_series(1, 50) AS s(i);
+  FROM generate_series(1, 50) AS s(i)
+  ON CONFLICT ("Id") DO NOTHING;
 
   INSERT INTO "CustomerLocations" ("Id", "TenantId", "CustomerId", "Name", "Address", "Latitude", "Longitude", "ContactName", "ContactPhone", "LocationType", "CreatedAtUtc", "Version", "IsDeleted")
   SELECT
@@ -307,7 +302,8 @@ BEGIN
     NOW() - INTERVAL '730 days',
     1,
     FALSE
-  FROM generate_series(1, 115) AS s(i);
+  FROM generate_series(1, 115) AS s(i)
+  ON CONFLICT ("Id") DO NOTHING;
 
   -- 7. 150 Tài xế (Drivers - đầy đủ họ tên có dấu, CCCD, GPLX, giờ lái)
   INSERT INTO "Drivers" (
@@ -352,7 +348,8 @@ BEGIN
     NOW() - INTERVAL '730 days',
     1,
     FALSE
-  FROM generate_series(1, 150) AS s(i);
+  FROM generate_series(1, 150) AS s(i)
+  ON CONFLICT ("Id") DO NOTHING;
 
   -- 8. 4.800 Chuyến xe (Trips) trải dài 24 tháng, 18 chuyến OnTrip không chồng xe/tài xế
   INSERT INTO "Trips" (
