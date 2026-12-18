@@ -87,6 +87,18 @@ const ORDER_STATUS_META: Record<string, { label: string; variant: 'neutral' | 's
   Cancelled: { label: 'Đã hủy', variant: 'error' },
 };
 
+const NEXT_STATUS: Record<string, string[]> = {
+  Draft: ['PendingDispatch', 'Cancelled'],
+  PendingDispatch: ['Assigned', 'Cancelled'],
+  Assigned: ['DriverAccepted', 'Cancelled'],
+  DriverAccepted: ['InTransitToPickup'],
+  InTransitToPickup: ['LoadingCargo'],
+  LoadingCargo: ['InTransitDelivery'],
+  InTransitDelivery: ['Delivered', 'PartiallyDelivered'],
+  PartiallyDelivered: ['Delivered', 'Reconciled'],
+  Delivered: ['Reconciled'],
+};
+
 const defaultWindowStart = () => new Date().toISOString().slice(0, 16);
 const defaultWindowEnd = (hoursAhead: number) => new Date(Date.now() + hoursAhead * 3600000).toISOString().slice(0, 16);
 
@@ -283,6 +295,35 @@ export const OrdersPage: React.FC = () => {
     }
   };
 
+  const handleTransition = async (row: OrderRecord) => {
+    const options = NEXT_STATUS[row.status] ?? [];
+    if (options.length === 0) {
+      addToast(`Trạng thái "${row.status}" không có bước tiếp theo.`, 'warning');
+      return;
+    }
+    const choice = window.prompt(
+      `Chuyển đơn ${row.orderCode} sang trạng thái:\n${options.map((s, i) => `${i + 1}. ${ORDER_STATUS_META[s]?.label ?? s}`).join('\n')}\n\nNhập số thứ tự:`,
+      '1',
+    );
+    if (choice === null) return;
+    const index = Number(choice) - 1;
+    const target = options[index];
+    if (!target) {
+      addToast('Lựa chọn không hợp lệ.', 'error');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await ordersService.transition(row.id, target, 'Chuyển trạng thái từ điều vận', row.version);
+      addToast(`Đã chuyển đơn ${row.orderCode} sang ${ORDER_STATUS_META[target]?.label ?? target}.`, 'success');
+      await table.reload();
+    } catch (err: any) {
+      addToast(err?.response?.data?.message || 'Không thể chuyển trạng thái.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleBulkDelete = async () => {
     setIsSaving(true);
     try {
@@ -407,6 +448,7 @@ export const OrdersPage: React.FC = () => {
             Chi tiết
           </Button>
           <Button variant="ghost" size="sm" onClick={() => openEdit(row)} title="Sửa đơn"><IconEdit size={14} /></Button>
+          <Button variant="outline" size="sm" onClick={() => handleTransition(row)} title="Chuyển trạng thái">Chuyển</Button>
           <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(row)} title="Xóa mềm"><IconTrash size={14} /></Button>
         </div>
       ),
