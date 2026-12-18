@@ -26,7 +26,6 @@ class _EpodScreenState extends State<EpodScreen> {
   final GlobalKey<SignaturePadState> _signatureKey = GlobalKey<SignaturePadState>();
 
   bool _hasSignature = false;
-  final bool _isPhotoCaptured = true;
   bool _isSubmitting = false;
   String? _generatedHashSha256;
 
@@ -34,8 +33,8 @@ class _EpodScreenState extends State<EpodScreen> {
   double? _currentLat;
   double? _currentLng;
 
-  /// URL anh chup chung tu / kien hang da upload.
-  final String _photoUrl = '/photos/pod-simulated.jpg';
+  /// Khong tao URL anh gia. Chi gui anh neu co upload that (se bo sung camera/upload).
+  String? _photoUrl;
 
   @override
   void dispose() {
@@ -117,7 +116,7 @@ class _EpodScreenState extends State<EpodScreen> {
       recipientName: receiver,
       recipientPhone: _phoneController.text.trim(),
       signatureBase64: signatureBase64,
-      photoUrl: _photoUrl,
+      photoUrl: _photoUrl ?? '',
       lat: deliveryLat,
       lng: deliveryLng,
       notes: payload['notes'] as String,
@@ -449,33 +448,38 @@ class _EpodScreenState extends State<EpodScreen> {
 
               const SizedBox(height: 14),
 
-              // Photo capture status
-              if (_isPhotoCaptured)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: VDBusColors.subtle,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: VDBusColors.borderSubtle),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.camera_alt_outlined, color: VDBusColors.successText, size: 20),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Ảnh chụp chứng từ / kiện hàng: Đã ghi nhận',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: VDBusColors.textPrimary,
-                          ),
+              // Trang thai anh that (chua co camera/upload thi khong gia nhan da chup)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: VDBusColors.subtle,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: VDBusColors.borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.camera_alt_outlined, color: VDBusColors.textSecondary, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _photoUrl == null
+                            ? 'Chưa có ảnh chứng từ / kiện hàng'
+                            : 'Ảnh chứng từ đã đính kèm',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: VDBusColors.textPrimary,
                         ),
                       ),
-                      Icon(Icons.check_circle, color: VDBusColors.successText, size: 18),
-                    ],
-                  ),
+                    ),
+                    Icon(
+                      _photoUrl == null ? Icons.info_outline : Icons.check_circle,
+                      color: _photoUrl == null ? VDBusColors.textSecondary : VDBusColors.successText,
+                      size: 18,
+                    ),
+                  ],
                 ),
+              ),
 
               const SizedBox(height: 14),
 

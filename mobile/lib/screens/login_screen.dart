@@ -11,8 +11,8 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _emailController = TextEditingController(text: 'driver.tuan@vdbus.vn');
-  final _passwordController = TextEditingController(text: 'AdminPassword123!');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -52,18 +52,13 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(builder: (_) => const DriverMainScreen()),
       );
     } else {
-      // Local fallback for offline mode or demo
-      if (email.contains('driver')) {
-        await ApiService.saveToken('vdbus_offline_token', 'Nguyễn Văn Tuấn', email, '5');
-        if (!mounted) return;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DriverMainScreen()),
-        );
-      } else {
-        setState(() {
-          _errorMessage = 'Tài khoản hoặc mật khẩu không chính xác.';
-        });
-      }
+      // Khong co fallback xac thuc: fake token lam sai lệch tenant va duyet duoc quyen.
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = res == null
+            ? 'Tài khoản hoặc mật khẩu không chính xác (hoặc không kết nối được máy chủ).'
+            : 'Đăng nhập thất bại.';
+      });
     }
   }
 
@@ -218,23 +213,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: VDBusSpace.md),
 
-                  // Fast Test Login Button
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      _emailController.text = 'driver.tuan@vdbus.vn';
-                      _passwordController.text = 'AdminPassword123!';
-                      _handleLogin();
-                    },
-                    icon: const Icon(Icons.flash_on, size: 18),
-                    label: const Text('Đăng nhập nhanh: Tài xế Tuấn (43C-189.24)'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: VDBusColors.textSecondary,
-                      minimumSize: const Size.fromHeight(44),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(VDBusRadius.sm),
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),

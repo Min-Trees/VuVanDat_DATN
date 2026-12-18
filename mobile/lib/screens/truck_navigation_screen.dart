@@ -434,10 +434,8 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
     required String successBanner,
   }) async {
     final descController = TextEditingController(text: defaultDescription);
-    final photoController = TextEditingController(
-      text:
-          'https://vdbus.vn/evidence/incident-${DateTime.now().millisecondsSinceEpoch}.jpg',
-    );
+    // Khong tao URL bang chung gia; chi gui neu nguoi dung nhap URL that.
+    final photoController = TextEditingController();
     bool submitting = false;
 
     await showModalBottomSheet(
@@ -621,7 +619,10 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.de/tiles/osmde/{z}/{x}/{y}.png',
+                urlTemplate: 'https://mt{s}.google.com/vt/lyrs=m&hl=vi&gl=VN&x={x}&y={y}&z={z}',
+                subdomains: const ['0', '1', '2', '3'],
+                fallbackUrl: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+                maxNativeZoom: 20,
                 userAgentPackageName: 'vn.vdbus.driver',
               ),
               PolylineLayer(

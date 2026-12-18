@@ -36,6 +36,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   String _driverName = 'Nguyễn Văn Tuấn';
   String _vehiclePlate = '43C-189.24';
   final String _vehicleModel = 'Hino 500 FG8JJ7A (8.5 tấn)';
+  int _orderStatusCode = 3; // Assigned default until loaded
 
   late DriverTrip _trip;
   bool _preTripInspected = true;
@@ -97,14 +98,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     var driverId = await ApiService.getDriverId();
     var vehicleId = await ApiService.getVehicleId();
 
-    // Demo mode: app co the duoc mo thang vao man hinh tai xe (intent screen)
-    // ma khong co phien dang nhap. Tu dong dang nhap tai xe mac dinh de co
-    // token + vehicleId, nếu không GPS realtime se khong the ingest len TMS.
-    if (await ApiService.getToken() == null) {
-      await ApiService.login('driver.tuan@vdbus.vn', 'AdminPassword123!');
-      driverId = await ApiService.getDriverId();
-      vehicleId = await ApiService.getVehicleId();
-    }
+    // Khong tu dong dang nhap bang credential mac dinh: phai co phien that.
 
     // Fallback: phiên đăng nhập cũ chưa resolve vehicleId -> bổ sung ngay,
     // nếu không GPS realtime sẽ không có vehicleId để ingest.
@@ -459,18 +453,37 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             (vehicle is Map ? vehicle['licensePlate']?.toString() : null) ??
             apiData['licensePlate'] as String? ??
             '43C-189.24';
-        final status = apiData['status'] as int? ?? 1;
+        final tripStatusRaw = apiData['status']?.toString().toLowerCase() ?? 'scheduled';
+        final orderStatusRaw = firstOrder?['status'];
+        int resolvedOrderStatus = 3;
+        if (orderStatusRaw is int) {
+          resolvedOrderStatus = orderStatusRaw;
+        } else {
+          final os = orderStatusRaw?.toString().toLowerCase() ?? '';
+          const map = {
+            'draft': 1, '1': 1,
+            'pendingdispatch': 2, '2': 2,
+            'assigned': 3, '3': 3,
+            'driveraccepted': 4, '4': 4,
+            'intransittopickup': 5, '5': 5,
+            'loadingcargo': 6, '6': 6,
+            'intransitdelivery': 7, '7': 7,
+            'delivered': 8, '8': 8,
+            'partiallydelivered': 9, '9': 9,
+            'reconciled': 10, '10': 10,
+            'cancelled': 11, '11': 11,
+          };
+          resolvedOrderStatus = map[os] ?? (tripStatusRaw == 'completed' || tripStatusRaw == '3' ? 8 : tripStatusRaw == 'inprogress' || tripStatusRaw == '2' ? 7 : 3);
+        }
 
         TripStep step = TripStep.scheduled;
-        if (status >= 6) {
+        if (resolvedOrderStatus >= 8) {
           step = TripStep.completed;
-        } else if (status >= 5) {
-          step = TripStep.atDelivery;
-        } else if (status >= 4) {
+        } else if (resolvedOrderStatus == 7) {
           step = TripStep.inTransit;
-        } else if (status >= 3) {
+        } else if (resolvedOrderStatus == 6) {
           step = TripStep.loading;
-        } else if (status >= 2) {
+        } else if (resolvedOrderStatus == 5) {
           step = TripStep.atPickup;
         }
 
@@ -478,6 +491,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
         setState(() {
           _vehiclePlate = plate;
+          _orderStatusCode = resolvedOrderStatus;
           _trip = _trip.copyWith(
             id: tripId,
             tripCode: tripCode,
@@ -588,7 +602,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.atPickup);
         });
-        await _syncTripStatus(2, 'Tài xế đã đến kho lấy hàng');
+        if (_orderStatusCode <= 3) {
+          await _syncTripStatus(4, 'Tài xế đã xác nhận nhận lệnh điều xe');
+        }
+        await _syncTripStatus(5, 'Tài xế đang di chuyển đến kho lấy hàng');
+        _orderStatusCode = 5;
         await _syncStopArrival(_findStopByType('PICK'));
         await _recordHistory(1, 'Bắt đầu di chuyển đến điểm lấy hàng');
         break;
@@ -596,26 +614,24 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.loading);
         });
-        await _syncTripStatus(
-          3,
-          'Bắt đầu bốc xếp hàng và kiểm tra niêm phong chì',
-        );
+        await _syncTripStatus(6, 'Bắt đầu bốc xếp hàng và kiểm tra niêm phong chì');
+        _orderStatusCode = 6;
         await _recordHistory(2, 'Đang bốc xếp hàng tại điểm lấy');
         break;
       case TripStep.loading:
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.inTransit);
         });
-        await _syncTripStatus(4, 'Bốc xếp xong, xe bắt đầu khởi hành');
+        await _syncTripStatus(7, 'Bốc xếp xong, xe đang vận chuyển giao hàng');
+        _orderStatusCode = 7;
         await _recordHistory(3, 'Khởi hành vận chuyển trên tuyến');
         break;
       case TripStep.inTransit:
         setState(() {
           _trip = _trip.copyWith(currentStep: TripStep.atDelivery);
         });
-        await _syncTripStatus(5, 'Xe đã tới điểm giao hàng');
         await _syncStopArrival(_findStopByType('DELIV'));
-        await _recordHistory(5, 'Đã tới điểm giao hàng và chuẩn bị dỡ hàng');
+        await _recordHistory(5, 'Đã tới điểm giao hàng và chuẩn bị ký nhận ePOD');
         break;
       case TripStep.atDelivery:
         // Switch to ePOD Tab
@@ -2355,6 +2371,31 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
               side: const BorderSide(color: VDBusColors.borderSubtle),
             ),
             leading: const Icon(
+              Icons.support_agent_outlined,
+              color: VDBusColors.primary,
+              size: 24,
+            ),
+            title: const Text(
+              'Kênh Chat & Hỗ trợ Điều phối',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Nhắn tin trực tiếp gắn theo chuyến với Điều phối viên',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+            onTap: _showTripChatSheet,
+          ),
+
+          const SizedBox(height: 12),
+
+          ListTile(
+            tileColor: VDBusColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(VDBusRadius.sm),
+              side: const BorderSide(color: VDBusColors.borderSubtle),
+            ),
+            leading: const Icon(
               Icons.auto_awesome_outlined,
               color: VDBusColors.primary,
               size: 24,
@@ -2436,6 +2477,70 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   }
 
   /// Định dạng số tiền kiểu Việt Nam.
+  Future<void> _showTripChatSheet() async {
+    final msgCtrl = TextEditingController();
+    var messages = await ApiService.getTripChat(_trip.id);
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          Future<void> send(String text) async {
+            if (text.trim().isEmpty) return;
+            await ApiService.sendTripChat(_trip.id, text, senderName: _driverName);
+            msgCtrl.clear();
+            final updated = await ApiService.getTripChat(_trip.id);
+            setSheetState(() => messages = updated);
+          }
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: SizedBox(
+              height: 420,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Chat Điều phối · ${_trip.tripCode}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      ActionChip(label: const Text('Đang kẹt xe'), onPressed: () => send('Đang kẹt xe trên tuyến, dự kiến trễ 15p.')),
+                      ActionChip(label: const Text('Đã tới kho'), onPressed: () => send('Xe đã tới kho và đang chờ xếp/dỡ hàng.')),
+                      ActionChip(label: const Text('Cần hỗ trợ'), onPressed: () => send('Cần điều phối hỗ trợ liên hệ thủ kho.')),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: messages.isEmpty
+                        ? const Center(child: Text('Chưa có tin nhắn nào.', style: TextStyle(fontSize: 12, color: VDBusColors.textSecondary)))
+                        : ListView.builder(
+                            itemCount: messages.length,
+                            itemBuilder: (_, i) {
+                              final m = messages[i];
+                              return ListTile(
+                                dense: true,
+                                title: Text('${m['senderName'] ?? m['senderRole'] ?? 'Hệ thống'}: ${m['message'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                              );
+                            },
+                          ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: msgCtrl, decoration: const InputDecoration(hintText: 'Nhập tin nhắn gửi điều phối...'))),
+                      IconButton(icon: const Icon(Icons.send), onPressed: () => send(msgCtrl.text)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   String _formatVnd(dynamic value) {
     final amount = value is num ? value.toDouble() : 0.0;
     final formatted = amount

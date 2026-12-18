@@ -24,7 +24,15 @@ class ApiService {
   /// mang that (dependency injection cho unit test va hang doi offline).
   static http.Client client = http.Client();
 
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'VDBUS_API_BASE_URL',
+    defaultValue: '',
+  );
+
   static String get baseUrl {
+    if (_configuredBaseUrl.isNotEmpty) {
+      return '${_configuredBaseUrl.replaceAll(RegExp(r'/+$'), '')}/api/v1';
+    }
     if (kIsWeb) return 'http://localhost:5000/api/v1';
     try {
       if (Platform.isAndroid) return 'http://10.0.2.2:5000/api/v1';
@@ -104,14 +112,12 @@ class ApiService {
     };
   }
 
-  /// Kiem tra `exp` cua JWT; neu het han hoac sap het han (<2 phut) thi dang nhap lai.
-  /// Email duoc lay tu session da luu, mat khau demo mac dinh (khong co refresh token endpoint).
+  /// Kiem tra `exp` cua JWT; neu het han thi xoa session va yeu cau dang nhap lai.
+  /// Khong luu/replay mat khau de tranh credential hardcode va vi pham tenant.
   static Future<void> ensureValidToken() async {
-    final prefs = await SharedPreferences.getInstance();
     final token = await _readRawToken();
     if (token != null && !_isTokenExpired(token)) return;
-    final email = prefs.getString('vdbus_driver_email') ?? 'driver.tuan@vdbus.vn';
-    await login(email, 'AdminPassword123!');
+    await clearSession();
   }
 
   static bool _isTokenExpired(String token) {
@@ -317,7 +323,7 @@ class ApiService {
     try {
       final res = await client
           .get(
-            Uri.parse('$baseUrl/orders'),
+            Uri.parse('$baseUrl/orders/paged?page=1&pageSize=25'),
             headers: {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer $token',
@@ -328,19 +334,17 @@ class ApiService {
       if (res.statusCode != 200) return const [];
 
       final decoded = jsonDecode(res.body);
-      final List<dynamic> raw = decoded is List
-          ? decoded
-          : (decoded is Map && decoded['value'] is List
-              ? decoded['value'] as List<dynamic>
-              : const []);
+      final List<dynamic> raw = decoded is Map && decoded['items'] is List
+          ? decoded['items'] as List<dynamic>
+          : (decoded is List ? decoded : const []);
 
       final pending = raw.where((o) {
         if (o is! Map) return false;
         final status = o['status'];
-        // OrderStatus: 0=Pending, 1=Assigned, 2=Loading, 3=InTransit, 4=Delivered
-        if (status is int) return status == 0 || status == 1;
+        // Backend OrderStatus: 2=PendingDispatch, 3=Assigned
+        if (status is int) return status == 2 || status == 3;
         final s = status?.toString().toLowerCase();
-        return s == 'pending' || s == 'assigned' || s == '0' || s == '1';
+        return s == 'pendingdispatch' || s == 'assigned' || s == '2' || s == '3';
       }).toList();
 
       return pending
@@ -381,7 +385,7 @@ class ApiService {
     };
   }
 
-  /// Tai xe nhan chuyen: dispatch gan xe + tai xe cho don hang.
+  /// Tai xe nhan hoac tu choi lenh dieu xe qua endpoint chuan Driver.
   static Future<bool> respondTripOffer({
     required String orderId,
     required bool accepted,
@@ -390,49 +394,18 @@ class ApiService {
     String? driverId,
   }) async {
     final token = await getToken();
-    if (token == null) return false;
-
-    // Tu choi: chi can ghi nhan phan hoi cua tai xe (khong gan xe).
-    if (!accepted) {
-      try {
-        final res = await client.post(
-          Uri.parse('$baseUrl/trips/respond-offer'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'orderId': orderId,
-            'accepted': false,
-            'reason': reason ?? 'Tai xe tu choi chuyen',
-          }),
-        );
-        // 404 = endpoint chua co => van coi la thanh cong (non-blocking).
-        return res.statusCode == 200 ||
-            res.statusCode == 201 ||
-            res.statusCode == 202 ||
-            res.statusCode == 404;
-      } catch (_) {
-        return false;
-      }
-    }
-
-    // Nhan chuyen: dung dispatch assign.
-    final vid = vehicleId ?? await getVehicleId();
-    final did = driverId ?? await getDriverId();
-    if (vid == null || did == null) return false;
+    if (token == null || orderId.isEmpty) return false;
 
     try {
       final res = await client.post(
-        Uri.parse('$baseUrl/dispatch/assign'),
+        Uri.parse('$baseUrl/dispatch/driver-offer/$orderId/respond'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
         body: jsonEncode({
-          'orderId': orderId,
-          'vehicleId': vid,
-          'driverId': did,
+          'accepted': accepted,
+          'reason': reason ?? (accepted ? 'Tài xế đã nhận lệnh' : 'Tài xế từ chối chuyến'),
         }),
       );
       return res.statusCode == 200 || res.statusCode == 201;
@@ -1527,6 +1500,90 @@ class ApiService {
               ? decoded['value'] as List<dynamic>
               : const []);
       return raw.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // ==========================================================================
+  // TRANSOPS 2-WAY SYNC (DELTA, CHAT, SOS SLA, FUEL HISTORY, PROOF UPLOAD)
+  // ==========================================================================
+
+  static Future<Map<String, dynamic>?> getSyncDelta({DateTime? updatedSince, String? tripId}) async {
+    final token = await getToken();
+    if (token == null) return null;
+    try {
+      final params = <String, String>{};
+      if (updatedSince != null) params['updatedSince'] = updatedSince.toUtc().toIso8601String();
+      if (tripId != null && tripId.isNotEmpty) params['tripId'] = tripId;
+      final uri = Uri.parse('$baseUrl/transops/sync/delta').replace(queryParameters: params.isEmpty ? null : params);
+      final res = await client.get(uri, headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'});
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getTripChat(String tripId) async {
+    final token = await getToken();
+    if (token == null || tripId.isEmpty) return const [];
+    try {
+      final res = await client.get(
+        Uri.parse('$baseUrl/transops/chat/$tripId'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+      );
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      return decoded is List ? decoded.whereType<Map<String, dynamic>>().toList() : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<bool> sendTripChat(String tripId, String message, {String? senderName}) async {
+    final token = await getToken();
+    if (token == null || tripId.isEmpty || message.trim().isEmpty) return false;
+    try {
+      final res = await client.post(
+        Uri.parse('$baseUrl/transops/chat/$tripId'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+        body: jsonEncode({'message': message.trim(), if (senderName != null) 'senderName': senderName}),
+      );
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getSosList() async {
+    final token = await getToken();
+    if (token == null) return const [];
+    try {
+      final res = await client.get(
+        Uri.parse('$baseUrl/safety/sos'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+      );
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      return decoded is List ? decoded.whereType<Map<String, dynamic>>().toList() : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getFuelHistory({String? vehicleId}) async {
+    final token = await getToken();
+    if (token == null) return const [];
+    try {
+      final vid = vehicleId ?? await getVehicleId();
+      final uri = Uri.parse('$baseUrl/fuel').replace(
+        queryParameters: (vid != null && vid.isNotEmpty) ? {'vehicleId': vid} : null,
+      );
+      final res = await client.get(uri, headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'});
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      return decoded is List ? decoded.whereType<Map<String, dynamic>>().toList() : const [];
     } catch (_) {
       return const [];
     }
