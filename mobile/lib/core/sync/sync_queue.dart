@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -120,6 +121,7 @@ class SyncQueueService {
   /// Lời gọi lại mỗi khi trạng thái hàng đợi thay đổi.
   final List<void Function()> _listeners = [];
   Timer? _retryTimer;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   bool get isOnline => _isOnline;
   List<SyncQueueItem> get items => List.unmodifiable(_queue);
@@ -162,6 +164,18 @@ class SyncQueueService {
       }
     }
 
+    // Lang nghe thay doi mang tu he dieu hanh. Khong goi checkConnectivity()
+    // dong bo trong init: method channel co the treo trong moi truong test.
+    try {
+      _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
+        results,
+      ) {
+        setConnectivity(results.any((r) => r != ConnectivityResult.none));
+      });
+    } catch (_) {
+      // Nen tang khong ho tro (web/test) -> giu mac dinh online.
+    }
+
     _notify();
     _ensureRetryTimer();
     if (_isOnline) {
@@ -193,6 +207,14 @@ class SyncQueueService {
       jsonEncode(_queue.map((e) => e.toJson()).toList()),
     );
     _notify();
+  }
+
+  /// Giai phong lang nghe mang khi khong con dung (app shutdown/test teardown).
+  void disposeConnectivity() {
+    _connectivitySubscription?.cancel();
+    _connectivitySubscription = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
   }
 
   void setConnectivity(bool online) {
@@ -237,6 +259,18 @@ class SyncQueueService {
     );
 
     _queue.add(item);
+
+    // Bounded queue: khong de hang doi tang vo han khi offline lau.
+    const maxQueueSize = 500;
+    if (_queue.length > maxQueueSize) {
+      final removable = _queue.where((e) => e.status != SyncItemStatus.pending).toList();
+      for (final old in removable.take(_queue.length - maxQueueSize)) {
+        _queue.remove(old);
+      }
+      while (_queue.length > maxQueueSize) {
+        _queue.removeAt(0);
+      }
+    }
     await _persist();
 
     if (_isOnline) {

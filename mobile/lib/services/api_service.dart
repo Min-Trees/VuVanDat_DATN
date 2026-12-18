@@ -718,10 +718,36 @@ class ApiService {
   // ==========================================================================
   // TELMATICS - gui telemetry that tu thiet bi
   // ==========================================================================
+  /// Device ID on dinh cho moi lan cai dat, dung de phan biet nguon telemetry.
+  static Future<String> getOrCreateDeviceId() async {
+    final prefs = await SharedPreferences.getInstance();
+    var id = prefs.getString('vdbus_device_id');
+    if (id == null || id.isEmpty) {
+      id = 'dev-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+      await prefs.setString('vdbus_device_id', id);
+    }
+    return id;
+  }
+
+  /// Throttle dung chung: ba man hinh (cockpit/navigation/main) co the cung goi
+  /// [ingestTelemetry]; chi mot payload duoc gui moi [minInterval].
+  static DateTime? _lastTelemetryPushAt;
+
   /// Day du lieu vi tri/telemetry cua tai xe len backend.
   static Future<ApiResult<Map<String, dynamic>>> ingestTelemetry(
-    Map<String, dynamic> data,
-  ) async {
+    Map<String, dynamic> data, {
+    Duration minInterval = const Duration(seconds: 5),
+  }) async {
+    final now = DateTime.now().toUtc();
+    if (_lastTelemetryPushAt != null &&
+        now.difference(_lastTelemetryPushAt!) < minInterval) {
+      return ApiResult.success(<String, dynamic>{
+        'ok': true,
+        'throttled': true,
+      });
+    }
+    _lastTelemetryPushAt = now;
+
     // Luong GPS that la nguon duy nhat. Khi co vi tri thật, ghi de payload cua
     // cockpit/navigation (co the dang mo phong) de admin khong nhan nhan giả.
     final realGps = LocationService().lastPosition;
@@ -735,8 +761,9 @@ class ApiService {
                 : 0,
             'headingDegrees': realGps.heading.isFinite ? realGps.heading.round() : 0,
             'isSimulated': false,
+            'deviceId': await getOrCreateDeviceId(),
           }
-        : data;
+        : {...data, 'deviceId': await getOrCreateDeviceId()};
 
     final headers = await authHeaders();
     if (!headers.containsKey('Authorization')) {
