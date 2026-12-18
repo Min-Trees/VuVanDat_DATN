@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,25 +26,39 @@ public class OrderTransitionRequest
 
 public class OrderSaveRequest
 {
+    [StringLength(32)]
     public string? OrderCode { get; set; }
+    [Required]
     public Guid CustomerId { get; set; }
     public VehicleType RequiredVehicleType { get; set; } = VehicleType.MediumTruck;
+    [Range(0.1, 100000)]
     public decimal TotalWeightKg { get; set; }
+    [Range(0, 10000)]
     public decimal TotalVolumeCbm { get; set; }
+    [Required, StringLength(500)]
     public string PickupAddress { get; set; } = string.Empty;
+    [Range(-90, 90)]
     public double PickupLat { get; set; } = 16.0752;
+    [Range(-180, 180)]
     public double PickupLng { get; set; } = 108.1524;
     public DateTime PickupWindowStartUtc { get; set; }
     public DateTime PickupWindowEndUtc { get; set; }
+    [Required, StringLength(100)]
     public string PickupContactName { get; set; } = string.Empty;
+    [Required, StringLength(20)]
     public string PickupContactPhone { get; set; } = string.Empty;
     public string DeliveryAddress { get; set; } = string.Empty;
+    [Range(-90, 90)]
     public double DeliveryLat { get; set; } = 16.0682;
+    [Range(-180, 180)]
     public double DeliveryLng { get; set; } = 108.2124;
     public DateTime DeliveryWindowStartUtc { get; set; }
     public DateTime DeliveryWindowEndUtc { get; set; }
+    [Required, StringLength(100)]
     public string DeliveryContactName { get; set; } = string.Empty;
+    [Required, StringLength(20)]
     public string DeliveryContactPhone { get; set; } = string.Empty;
+    [Range(0, 10000000000)]
     public decimal FreightAmountVnd { get; set; }
     public string? Notes { get; set; }
     public bool IsDraft { get; set; }

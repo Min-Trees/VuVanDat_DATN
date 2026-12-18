@@ -92,8 +92,7 @@ public class VietQrServiceTests
     }
 
     [Fact]
-    public async Task ProcessBankingWebhook_WhenDuplicateTransactionSent_IsIdempotent()
-    {
+    public async Task ProcessBankingWebhook_WhenDuplicateTransactionSent_IsIdempotent()    {
         var invoice = new Invoice
         {
             Id = Guid.NewGuid(),
@@ -120,5 +119,70 @@ public class VietQrServiceTests
         result.Success.Should().BeTrue();
         result.IsAlreadyProcessed.Should().BeTrue();
         result.Message.Should().Contain("Idempotent response");
+    }
+
+    [Fact]
+    public async Task ProcessBankingWebhook_WithOrderCodeDH_PaysInvoiceAndPostsLedger()
+    {
+        var order = new Order
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _tenantId,
+            OrderCode = "ĐH-202612-0001",
+            Status = OrderStatus.Delivered,
+            CustomerId = Guid.NewGuid(),
+            PickupAddress = "Đà Nẵng",
+            DeliveryAddress = "Quảng Ngãi",
+            PickupWindowStartUtc = DateTime.UtcNow,
+            PickupWindowEndUtc = DateTime.UtcNow.AddHours(1),
+            DeliveryWindowStartUtc = DateTime.UtcNow.AddDays(1),
+            DeliveryWindowEndUtc = DateTime.UtcNow.AddDays(1).AddHours(1)
+        };
+        var invoice = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _tenantId,
+            InvoiceCode = "HD-202612-0001",
+            CustomerId = order.CustomerId,
+            OrderId = order.Id,
+            TotalAmountVnd = 9900000m,
+            Status = PaymentStatus.Pending
+        };
+        var receivable = new Receivable
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _tenantId,
+            CustomerId = order.CustomerId,
+            InvoiceId = invoice.Id,
+            InvoiceCode = invoice.InvoiceCode,
+            AmountVnd = 9900000m,
+            PaidAmountVnd = 0,
+            OutstandingAmountVnd = 9900000m,
+            Status = PayableStatus.Unpaid,
+            DueDateUtc = DateTime.UtcNow.AddDays(10)
+        };
+        _context.Orders.Add(order);
+        _context.Invoices.Add(invoice);
+        _context.Receivables.Add(receivable);
+        await _context.SaveChangesAsync();
+
+        var payload = new BankingWebhookPayloadDto
+        {
+            TransactionId = "VCB-TX-DH-20261201",
+            AmountVnd = 9900000m,
+            Content = "Chuyen khoan van tai DH-202612-0001",
+            TransactionDateUtc = DateTime.UtcNow
+        };
+
+        var result = await _service.ProcessBankingWebhookAsync(payload);
+
+        result.Success.Should().BeTrue();
+        result.InvoiceCode.Should().Be("HD-202612-0001");
+        (await _context.Invoices.FindAsync(invoice.Id))!.Status.Should().Be(PaymentStatus.Paid);
+        (await _context.Orders.FindAsync(order.Id))!.Status.Should().Be(OrderStatus.Reconciled);
+        var updatedReceivable = await _context.Receivables.FindAsync(receivable.Id);
+        updatedReceivable!.Status.Should().Be(PayableStatus.Paid);
+        updatedReceivable.OutstandingAmountVnd.Should().Be(0);
+        (await _context.CashVouchers.CountAsync()).Should().Be(1);
     }
 }

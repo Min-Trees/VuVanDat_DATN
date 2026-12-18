@@ -84,22 +84,48 @@ public class VietQrService : IVietQrService
             };
         }
 
-        // 2. Trích xuất mã hóa đơn từ nội dung chuyển khoản (hỗ trợ cả HD-2026-0001 lẫn HD-202612-0001)
-        string invoiceCodePattern = @"HD-\d{4,6}-\d+";
-        var match = Regex.Match(payload.Content, invoiceCodePattern, RegexOptions.IgnoreCase);
+        // 2. Trích xuất mã hóa đơn / mã đơn hàng từ nội dung chuyển khoản.
+        // Hỗ trợ HD-2026-0001, HD-202612-0001 và ĐH-202612-0001 (mã đơn hàng VDBus).
+        var match = Regex.Match(
+            payload.Content,
+            @"(?:HD|ĐH|DH)-\d{4,6}-\d+",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         Invoice? invoice = null;
         if (match.Success)
         {
-            string matchedCode = match.Value.ToUpperInvariant();
-            invoice = await _context.Invoices.FirstOrDefaultAsync(i => i.InvoiceCode.ToUpper() == matchedCode, ct);
+            string matchedCode = match.Value.ToUpperInvariant().Replace("ĐH", "DH");
+            bool isOrderCode = matchedCode.StartsWith("DH-", StringComparison.Ordinal);
+
+            if (isOrderCode)
+            {
+                // Khách thường chuyển khoản theo mã đơn (ĐH-...). Resolve sang invoice liên kết.
+                var orderCode = "ĐH-" + matchedCode[3..];
+                var linkedOrder = await _context.Orders
+                    .FirstOrDefaultAsync(o => o.OrderCode.ToUpper() == orderCode.ToUpper(), ct);
+                if (linkedOrder != null)
+                {
+                    invoice = await _context.Invoices
+                        .FirstOrDefaultAsync(i => i.OrderId == linkedOrder.Id, ct);
+                }
+            }
+            else
+            {
+                invoice = await _context.Invoices
+                    .FirstOrDefaultAsync(i => i.InvoiceCode.ToUpper() == matchedCode, ct);
+            }
         }
 
         // Nếu không khớp regex, thử tìm kiếm invoice theo chính xác nội dung
         if (invoice == null)
         {
             invoice = await _context.Invoices
-                .FirstOrDefaultAsync(i => payload.Content.Contains(i.InvoiceCode), ct);
+                .FirstOrDefaultAsync(i =>
+                    payload.Content.Contains(i.InvoiceCode, StringComparison.OrdinalIgnoreCase) ||
+                    (i.OrderId != Guid.Empty && _context.Orders.Any(o =>
+                        o.Id == i.OrderId &&
+                        payload.Content.Contains(o.OrderCode, StringComparison.OrdinalIgnoreCase))),
+                ct);
         }
 
         if (invoice == null)
@@ -136,6 +162,40 @@ public class VietQrService : IVietQrService
             {
                 linkedOrder.Status = OrderStatus.Reconciled;
             }
+        }
+
+        // 4b. Cập nhật sổ công nợ (Receivable) và phiếu thu (CashVoucher) theo TransactionId.
+        // Idempotency: nếu đã ghi nhận TransactionId thì bỏ qua.
+        var receivables = await _context.Receivables
+            .Where(r => r.InvoiceId == invoice.Id || r.InvoiceCode == invoice.InvoiceCode)
+            .ToListAsync(ct);
+        foreach (var r in receivables)
+        {
+            if (r.Notes.Contains(payload.TransactionId, StringComparison.Ordinal)) continue;
+            r.PaidAmountVnd = Math.Min(r.AmountVnd, r.PaidAmountVnd + payload.AmountVnd);
+            r.OutstandingAmountVnd = Math.Max(0, r.AmountVnd - r.PaidAmountVnd);
+            r.Status = r.OutstandingAmountVnd <= 0 ? PayableStatus.Paid : PayableStatus.PartiallyPaid;
+            r.Notes += $" | Thu qua VietQR {payload.TransactionId}";
+            r.UpdatedAtUtc = DateTime.UtcNow;
+        }
+
+        var alreadyPosted = await _context.CashVouchers
+            .AnyAsync(v => v.ReferenceNumber == payload.TransactionId, ct);
+        if (!alreadyPosted)
+        {
+            _context.CashVouchers.Add(new CashVoucher
+            {
+                TenantId = invoice.TenantId,
+                VoucherCode = "PT-" + payload.TransactionId,
+                Type = TransactionType.Receipt,
+                Status = VoucherStatus.Posted,
+                CustomerId = invoice.CustomerId,
+                AmountVnd = payload.AmountVnd,
+                PaymentMethod = "VietQR",
+                ReferenceNumber = payload.TransactionId,
+                VoucherDateUtc = payload.TransactionDateUtc,
+                Notes = $"Tự động đối soát hóa đơn {invoice.InvoiceCode}"
+            });
         }
 
         await _context.SaveChangesAsync(ct);
