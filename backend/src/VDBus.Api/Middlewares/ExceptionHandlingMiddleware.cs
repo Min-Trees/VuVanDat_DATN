@@ -26,6 +26,7 @@ public class ExceptionHandlingMiddleware
         }
         catch (Exception ex)
         {
+            Console.Error.WriteLine($"[VDBus] {ex}");
             await HandleExceptionAsync(context, ex);
         }
     }

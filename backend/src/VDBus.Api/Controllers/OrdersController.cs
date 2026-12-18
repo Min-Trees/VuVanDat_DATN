@@ -248,14 +248,16 @@ public class OrdersController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> GetPublicSampleTracks(CancellationToken ct)
     {
-        // Khong IgnoreQueryFilters: chi lay don cua tenant hien huu (mac dinh VDBus).
-        // Public nhung phai mask thong tin ca nhan nhu endpoint track/{token}.
+        // Anonymous endpoint: EF global filter doc `.Value` cua TenantId null -> loi.
+        // Dung IgnoreQueryFilters nhung gioi han bang tenant VDBus canonical de tranh leak.
         var items = await _context.Orders
+            .IgnoreQueryFilters()
             .Include(o => o.Customer)
             .Include(o => o.Trip).ThenInclude(t => t!.Vehicle)
             .Include(o => o.Trip).ThenInclude(t => t!.Driver)
             .Include(o => o.PodRecord)
-            .Where(o => !o.IsDeleted && !string.IsNullOrEmpty(o.TrackingToken))
+            .Where(o => !o.IsDeleted && !string.IsNullOrEmpty(o.TrackingToken) &&
+                        o.TenantId == Guid.Parse("a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0"))
             .OrderByDescending(o => o.CreatedAtUtc)
             .Take(8)
             .ToListAsync(ct);
