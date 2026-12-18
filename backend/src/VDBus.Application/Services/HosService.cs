@@ -159,17 +159,114 @@ public class HosService : IHosService
     public async Task<IReadOnlyList<HosStatusDto>> GetFleetHosOverviewAsync(CancellationToken ct = default)
     {
         var drivers = await _context.Drivers
+            .Include(d => d.AssignedVehicle)
             .AsNoTracking()
             .Where(d => d.Status == "OnTrip" || d.Status == "Available")
             .ToListAsync(ct);
 
-        var list = new List<HosStatusDto>();
         var now = DateTime.UtcNow;
+        var startOfDayUtc = now.Date;
+        var vehicleIds = drivers
+            .Where(d => d.AssignedVehicleId.HasValue)
+            .Select(d => d.AssignedVehicleId!.Value)
+            .Distinct()
+            .ToList();
 
+        var recordsByVehicle = vehicleIds.Count == 0
+            ? new Dictionary<Guid, List<VDBus.Domain.Entities.TelemetryRecord>>()
+            : (await _context.TelemetryRecords
+                .AsNoTracking()
+                .Where(t => vehicleIds.Contains(t.VehicleId) && t.RecordedAtUtc >= startOfDayUtc && t.RecordedAtUtc <= now)
+                .OrderBy(t => t.RecordedAtUtc)
+                .ToListAsync(ct))
+                .GroupBy(t => t.VehicleId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+        var list = new List<HosStatusDto>(drivers.Count);
         foreach (var driver in drivers)
         {
-            var status = await CalculateDriverHosStatusAsync(driver.Id, now, ct);
-            list.Add(status);
+            var dto = new HosStatusDto
+            {
+                DriverId = driver.Id,
+                DriverName = driver.FullName,
+                VehiclePlate = driver.AssignedVehicle?.LicensePlate ?? "Chưa gán xe",
+                NextRequiredRestMinutes = MinRestToResetContinuous
+            };
+
+            if (!driver.AssignedVehicleId.HasValue ||
+                !recordsByVehicle.TryGetValue(driver.AssignedVehicleId.Value, out var records) ||
+                records.Count == 0)
+            {
+                dto.RemainingContinuousMinutes = driver.MaxContinuousMinutes > 0 ? driver.MaxContinuousMinutes : MaxContinuousMinutes;
+                dto.RemainingDailyMinutes = driver.MaxDailyMinutes > 0 ? driver.MaxDailyMinutes : MaxDailyMinutes;
+                dto.AlertLevel = HosAlertLevel.Normal;
+                dto.AlertMessage = driver.AssignedVehicleId.HasValue
+                    ? "Chưa ghi nhận dữ liệu di chuyển trong ngày."
+                    : "Tài xế đang không điều khiển phương tiện.";
+                list.Add(dto);
+                continue;
+            }
+
+            int maxCont = driver.MaxContinuousMinutes > 0 ? driver.MaxContinuousMinutes : MaxContinuousMinutes;
+            int maxDaily = driver.MaxDailyMinutes > 0 ? driver.MaxDailyMinutes : MaxDailyMinutes;
+            int continuousMinutes = 0;
+            int dailyMinutes = 0;
+            DateTime? lastDrivingTime = null;
+            DateTime? stopStartTime = null;
+
+            foreach (var cur in records)
+            {
+                bool isMoving = cur.SpeedKmh > 5.0;
+                if (isMoving)
+                {
+                    if (stopStartTime.HasValue)
+                    {
+                        if ((cur.RecordedAtUtc - stopStartTime.Value).TotalMinutes >= MinRestToResetContinuous)
+                            continuousMinutes = 0;
+                        stopStartTime = null;
+                    }
+                    int delta = lastDrivingTime.HasValue
+                        ? (int)Math.Max(1, Math.Min(30, (cur.RecordedAtUtc - lastDrivingTime.Value).TotalMinutes))
+                        : 1;
+                    continuousMinutes += delta;
+                    dailyMinutes += delta;
+                    lastDrivingTime = cur.RecordedAtUtc;
+                }
+                else
+                {
+                    if (!stopStartTime.HasValue) stopStartTime = cur.RecordedAtUtc;
+                    else if ((cur.RecordedAtUtc - stopStartTime.Value).TotalMinutes >= MinRestToResetContinuous)
+                        continuousMinutes = 0;
+                    lastDrivingTime = null;
+                }
+            }
+
+            dto.ContinuousDrivingMinutes = continuousMinutes;
+            dto.DailyDrivingMinutes = dailyMinutes;
+            dto.RemainingContinuousMinutes = Math.Max(0, maxCont - continuousMinutes);
+            dto.RemainingDailyMinutes = Math.Max(0, maxDaily - dailyMinutes);
+
+            if (continuousMinutes >= maxCont || dailyMinutes >= maxDaily)
+            {
+                dto.AlertLevel = HosAlertLevel.Violation;
+                dto.AlertMessage = $"CẢNH BÁO VI PHẠM: Vượt hạn mức ({continuousMinutes}p liên tục / {dailyMinutes}p ngày).";
+            }
+            else if (dto.RemainingContinuousMinutes <= 15 || dto.RemainingDailyMinutes <= 15)
+            {
+                dto.AlertLevel = HosAlertLevel.Critical15Min;
+                dto.AlertMessage = $"Khẩn cấp: Còn {dto.RemainingContinuousMinutes}p trước giới hạn lái liên tục.";
+            }
+            else if (dto.RemainingContinuousMinutes <= 30 || dto.RemainingDailyMinutes <= 30)
+            {
+                dto.AlertLevel = HosAlertLevel.Warning30Min;
+                dto.AlertMessage = $"Nhắc nhở: Còn {dto.RemainingContinuousMinutes}p cần dừng nghỉ tối thiểu 15p.";
+            }
+            else
+            {
+                dto.AlertLevel = HosAlertLevel.Normal;
+                dto.AlertMessage = $"Hợp lệ. Còn lại {dto.RemainingContinuousMinutes}p lái liên tục.";
+            }
+            list.Add(dto);
         }
 
         return list.OrderByDescending(s => s.AlertLevel).ThenByDescending(s => s.ContinuousDrivingMinutes).ToList();

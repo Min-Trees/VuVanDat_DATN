@@ -116,35 +116,84 @@ public class PnLService : IPnLService
 
     public async Task<IReadOnlyList<VehiclePnLDto>> GetVehiclePnLBreakdownAsync(PnLReportFilterDto filter, CancellationToken ct = default)
     {
-        var vehicles = await _context.Vehicles.ToListAsync(ct);
-        var result = new List<VehiclePnLDto>();
+        var vehicles = await _context.Vehicles.AsNoTracking().ToListAsync(ct);
+        var trips = await _context.Trips
+            .Include(t => t.Orders)
+            .AsNoTracking()
+            .Where(t => t.Status == TripStatus.Completed || t.Status == TripStatus.InProgress)
+            .ToListAsync(ct);
+
+        var detentionByVehicle = (await _context.DetentionRecords
+            .AsNoTracking()
+            .Where(d => d.CreatedAtUtc >= filter.FromUtc && d.CreatedAtUtc <= filter.ToUtc)
+            .GroupBy(d => d.VehicleId)
+            .Select(g => new { VehicleId = g.Key, Total = g.Sum(x => x.DetentionFeeVnd) })
+            .ToListAsync(ct))
+            .ToDictionary(x => x.VehicleId, x => x.Total);
+
+        var fuelByVehicle = (await _context.FuelRecords
+            .AsNoTracking()
+            .Where(f => f.PurchasedAtUtc >= filter.FromUtc && f.PurchasedAtUtc <= filter.ToUtc)
+            .GroupBy(f => f.VehicleId)
+            .Select(g => new { VehicleId = g.Key, Total = g.Sum(x => x.TotalAmountVnd) })
+            .ToListAsync(ct))
+            .ToDictionary(x => x.VehicleId, x => x.Total);
+
+        var tollByVehicle = (await _context.TollTransactions
+            .AsNoTracking()
+            .Where(tt => tt.PassedAtUtc >= filter.FromUtc && tt.PassedAtUtc <= filter.ToUtc)
+            .GroupBy(tt => tt.VehicleId)
+            .Select(g => new { VehicleId = g.Key, Total = g.Sum(x => x.AmountVnd) })
+            .ToListAsync(ct))
+            .ToDictionary(x => x.VehicleId, x => x.Total);
+
+        var maintByVehicle = (await _context.MaintenanceOrders
+            .AsNoTracking()
+            .Where(m => m.ScheduledDateUtc >= filter.FromUtc && m.ScheduledDateUtc <= filter.ToUtc)
+            .GroupBy(m => m.VehicleId)
+            .Select(g => new { VehicleId = g.Key, Total = g.Sum(x => x.TotalCostVnd) })
+            .ToListAsync(ct))
+            .ToDictionary(x => x.VehicleId, x => x.Total);
+
+        var tripsByVehicle = trips.GroupBy(t => t.VehicleId).ToDictionary(g => g.Key, g => g.ToList());
+        var result = new List<VehiclePnLDto>(vehicles.Count);
 
         foreach (var v in vehicles)
         {
-            var vehicleFilter = new PnLReportFilterDto
-            {
-                FromUtc = filter.FromUtc,
-                ToUtc = filter.ToUtc,
-                VehicleId = v.Id
-            };
+            var vTrips = tripsByVehicle.GetValueOrDefault(v.Id) ?? new List<VDBus.Domain.Entities.Trip>();
+            decimal freightRevenue = vTrips.SelectMany(t => t.Orders).Sum(o => o.FreightAmountVnd);
+            decimal detentionRevenue = detentionByVehicle.GetValueOrDefault(v.Id);
+            decimal totalRevenue = freightRevenue + detentionRevenue;
 
-            var summary = await GetOverallPnLSummaryAsync(vehicleFilter, ct);
+            decimal actualFuel = fuelByVehicle.GetValueOrDefault(v.Id);
+            decimal estFuel = vTrips.Sum(t => t.EstimatedFuelLitre * StandardFuelPriceVnd);
+            decimal fuelCost = actualFuel > 0 ? actualFuel : estFuel;
+
+            decimal actualToll = tollByVehicle.GetValueOrDefault(v.Id);
+            decimal tripToll = vTrips.Sum(t => t.TotalTollAmountVnd);
+            decimal tollCost = actualToll > 0 ? actualToll : tripToll;
+
+            decimal driverWage = vTrips.Sum(t => (t.TotalDistanceKm * WagePerKm) + BaseTripWage);
+            decimal maintCost = maintByVehicle.GetValueOrDefault(v.Id);
+            decimal totalCost = fuelCost + tollCost + driverWage + maintCost;
+            decimal profit = totalRevenue - totalCost;
+            decimal marginPct = totalRevenue > 0 ? Math.Round((profit / totalRevenue) * 100m, 2) : 0m;
 
             result.Add(new VehiclePnLDto
             {
                 VehicleId = v.Id,
                 LicensePlate = v.LicensePlate,
                 MakeModel = v.MakeModel,
-                TripCount = summary.TotalTripsCompleted,
-                TotalDistanceKm = summary.TotalDistanceKm,
-                RevenueVnd = summary.TotalRevenueVnd,
-                FuelCostVnd = summary.FuelCostVnd,
-                TollCostVnd = summary.TollCostVnd,
-                DriverWageVnd = summary.DriverWageCostVnd,
-                MaintenanceCostVnd = summary.MaintenanceCostVnd,
-                TotalCostVnd = summary.TotalCostVnd,
-                NetProfitVnd = summary.GrossProfitVnd,
-                MarginPercentage = summary.GrossMarginPercentage
+                TripCount = vTrips.Count(t => t.Status == TripStatus.Completed),
+                TotalDistanceKm = vTrips.Sum(t => t.TotalDistanceKm),
+                RevenueVnd = totalRevenue,
+                FuelCostVnd = fuelCost,
+                TollCostVnd = tollCost,
+                DriverWageVnd = driverWage,
+                MaintenanceCostVnd = maintCost,
+                TotalCostVnd = totalCost,
+                NetProfitVnd = profit,
+                MarginPercentage = marginPct
             });
         }
 
@@ -195,16 +244,23 @@ public class PnLService : IPnLService
     {
         var customers = await _context.Customers
             .Include(c => c.Orders)
+            .AsNoTracking()
             .ToListAsync(ct);
 
-        var result = new List<CustomerPnLDto>();
+        var detentionByCust = (await _context.DetentionRecords
+            .AsNoTracking()
+            .Where(d => d.CustomerId.HasValue)
+            .GroupBy(d => d.CustomerId!.Value)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(x => x.DetentionFeeVnd) })
+            .ToListAsync(ct))
+            .ToDictionary(x => x.CustomerId, x => x.Total);
+
+        var result = new List<CustomerPnLDto>(customers.Count);
 
         foreach (var c in customers)
         {
             decimal freightRevenue = c.Orders.Sum(o => o.FreightAmountVnd);
-            decimal detentionRevenue = await _context.DetentionRecords
-                .Where(d => d.CustomerId == c.Id)
-                .SumAsync(d => d.DetentionFeeVnd, ct);
+            decimal detentionRevenue = detentionByCust.GetValueOrDefault(c.Id);
 
             decimal totalRevenue = freightRevenue + detentionRevenue;
             // Ước tính chi phí trực tiếp phục vụ khách hàng này (tỷ lệ chuẩn 65% doanh thu vận tải)

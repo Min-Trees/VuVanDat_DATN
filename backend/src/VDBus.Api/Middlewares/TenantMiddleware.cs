@@ -17,14 +17,15 @@ public class TenantMiddleware
 
     public async Task InvokeAsync(HttpContext context, ICurrentTenantService currentTenantService)
     {
-        // 1. Thử đọc tenant_id từ JWT Claim
+        // 1. Luôn ưu tiên và bắt buộc dùng tenant_id từ JWT Claim khi user đã đăng nhập (chống giả mạo X-Tenant-Id)
         var tenantClaim = context.User.FindFirst("tenant_id")?.Value;
         if (!string.IsNullOrEmpty(tenantClaim) && Guid.TryParse(tenantClaim, out var tenantId))
         {
             currentTenantService.SetTenantId(tenantId);
         }
-        // 2. Thử đọc từ Header X-Tenant-Id (dùng cho cổng công khai hoặc webhook nếu có)
-        else if (context.Request.Headers.TryGetValue("X-Tenant-Id", out var headerTenant) &&
+        // 2. Chỉ cho phép đọc Header X-Tenant-Id khi request chưa đăng nhập (webhook đã ký HMAC / tra cứu công khai)
+        else if (context.User.Identity?.IsAuthenticated != true &&
+                 context.Request.Headers.TryGetValue("X-Tenant-Id", out var headerTenant) &&
                  Guid.TryParse(headerTenant, out var headerTenantId))
         {
             currentTenantService.SetTenantId(headerTenantId);

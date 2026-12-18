@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   PageHeader,
   Button,
@@ -12,323 +12,462 @@ import {
   Select,
   IconPlus,
   IconRefresh,
+  IconSearch,
+  IconEdit,
+  IconTrash,
   useToast,
 } from '@vdbus/design-system';
-import { useI18n } from '../i18n/i18nContext';
 import { regulationsService, type RegulationRule } from '../services/apiService';
-import { useDataTable } from '../hooks/useDataTable';
+import { useServerTable } from '../hooks/useServerTable';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { SavedViewsBar, type ActiveChip } from '../components/SavedViewsBar';
+import { formatIntVi, formatNumberVi, formatVnd } from '../utils/vnFormat';
 import '../styles/Page.scss';
 
-/**
- * Chuẩn hoá quy định từ backend (PascalCase) sang camelCase.
- */
-function normalizeRule(raw: any): RegulationRule {
-  return {
-    id: raw.id ?? raw.Id,
-    code: raw.code ?? raw.Code ?? '',
-    title: raw.title ?? raw.Title ?? '',
-    description: raw.description ?? raw.Description ?? '',
-    region: raw.region ?? raw.Region ?? raw.provinceCode ?? raw.ProvinceCode ?? '',
-    vehicleType: raw.vehicleType ?? raw.VehicleType ?? '',
-    maxWeightKg: raw.maxWeightKg ?? raw.MaxWeightKg ?? 0,
-    maxHeightCm: raw.maxHeightCm ?? raw.MaxHeightCm ?? 0,
-    maxLengthCm: raw.maxLengthCm ?? raw.MaxLengthCm ?? 0,
-    restrictStartTime: raw.restrictStartTime ?? raw.RestrictStartTime ?? null,
-    restrictEndTime: raw.restrictEndTime ?? raw.RestrictEndTime ?? null,
-    restrictDays: raw.restrictDays ?? raw.RestrictDays ?? null,
-    effectiveFrom: raw.effectiveFrom ?? raw.EffectiveFrom ?? '',
-    effectiveTo: raw.effectiveTo ?? raw.EffectiveTo ?? null,
-    penaltyAmountVnd: raw.penaltyAmountVnd ?? raw.PenaltyAmountVnd ?? 0,
-    isActive: raw.isActive ?? raw.IsActive ?? true,
-  };
+interface RuleFormState {
+  provinceCode: string;
+  routeName: string;
+  vehicleType: string;
+  startTime: string;
+  endTime: string;
+  maxWeightTons: string;
+  estimatedFineVnd: string;
+  sourceReference: string;
+  isActive: boolean;
 }
 
+const emptyRuleForm: RuleFormState = {
+  provinceCode: 'HN',
+  routeName: '',
+  vehicleType: 'Xe tải > 2,5 tấn',
+  startTime: '06:00',
+  endTime: '09:00',
+  maxWeightTons: '2.5',
+  estimatedFineVnd: '2500000',
+  sourceReference: '',
+  isActive: true,
+};
+
+const PROVINCE_OPTIONS = [
+  { value: 'HN', label: 'Hà Nội' },
+  { value: 'HCM', label: 'TP. Hồ Chí Minh' },
+  { value: 'DN', label: 'Đà Nẵng' },
+  { value: 'HP', label: 'Hải Phòng' },
+  { value: 'QN', label: 'Quảng Ninh' },
+];
+
 export const RegulationsPage: React.FC = () => {
-  const { t, formatNumber, formatDate } = useI18n();
   const { addToast } = useToast();
-
-  const [rules, setRules] = useState<RegulationRule[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingRule, setEditingRule] = useState<RegulationRule | null>(null);
+  const [formData, setFormData] = useState<RuleFormState>(emptyRuleForm);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [isDirty, setIsDirty] = useState(false);
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<RegulationRule | null>(null);
 
-  // Form state
-  const [formCode, setFormCode] = useState('');
-  const [formTitle, setFormTitle] = useState('');
-  const [formRegion, setFormRegion] = useState('HN');
-  const [formVehicleType, setFormVehicleType] = useState('');
-  const [formMaxWeightTons, setFormMaxWeightTons] = useState('');
-  const [formRestrictWindow, setFormRestrictWindow] = useState('');
-  const [formSourceReference, setFormSourceReference] = useState('');
+  const table = useServerTable<RegulationRule, { provinceCode: string; isActive: string }>({
+    viewKey: 'regulations',
+    defaultFilters: { provinceCode: 'ALL', isActive: 'ALL' },
+    defaultSort: [{ key: 'provinceCode', direction: 'asc' }],
+    defaultPageSize: 20,
+    fetcher: ({ page, pageSize, search, sort, filters }) =>
+      regulationsService.getPaged({
+        page,
+        pageSize,
+        search: search || undefined,
+        sort: sort || undefined,
+        provinceCode: filters.provinceCode !== 'ALL' ? filters.provinceCode : undefined,
+        isActive: filters.isActive === 'ALL' ? undefined : filters.isActive === 'true',
+      }),
+  });
 
-  const table = useDataTable<RegulationRule>({ initialData: rules, initialPageSize: 10 });
-
-  const fetchRules = async () => {
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const raw = await regulationsService.getRules();
-      setRules(raw.map(normalizeRule));
-    } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : 'Không thể tải quy định từ máy chủ.'
-      );
-    } finally {
-      setIsLoading(false);
-    }
+  const openCreate = () => {
+    setEditingRule(null);
+    setFormData(emptyRuleForm);
+    setFormErrors({});
+    setIsDirty(false);
+    setIsModalOpen(true);
   };
 
-  useEffect(() => {
-    fetchRules();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const resetForm = () => {
-    setFormCode('');
-    setFormTitle('');
-    setFormRegion('HN');
-    setFormVehicleType('');
-    setFormMaxWeightTons('');
-    setFormRestrictWindow('');
-    setFormSourceReference('');
+  const openEdit = (row: RegulationRule) => {
+    setEditingRule(row);
+    setFormData({
+      provinceCode: row.provinceCode || 'HN',
+      routeName: row.routeName || '',
+      vehicleType: row.vehicleType || '',
+      startTime: row.startTime || '',
+      endTime: row.endTime || '',
+      maxWeightTons: row.maxWeightTons != null ? String(row.maxWeightTons) : '',
+      estimatedFineVnd: row.estimatedFineVnd != null ? String(row.estimatedFineVnd) : '',
+      sourceReference: row.sourceReference || '',
+      isActive: row.isActive ?? true,
+    });
+    setFormErrors({});
+    setIsDirty(false);
+    setIsModalOpen(true);
   };
 
-  const handleCreateRule = async () => {
-    if (!formTitle.trim() || !formRegion) {
-      addToast(t('common.required'), 'error');
-      return;
-    }
+  const validate = () => {
+    const errs: Record<string, string> = {};
+    if (!formData.provinceCode.trim()) errs.provinceCode = 'Vui lòng chọn tỉnh/thành.';
+    if (!formData.routeName.trim()) errs.routeName = 'Tên tuyến đường / khu vực là bắt buộc.';
+    if (formData.maxWeightTons && Number(formData.maxWeightTons) < 0) errs.maxWeightTons = 'Tải trọng không được âm.';
+    if (formData.estimatedFineVnd && Number(formData.estimatedFineVnd) < 0) errs.estimatedFineVnd = 'Mức phạt không được âm.';
+    setFormErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleSave = async (createAnother = false) => {
+    if (!validate()) return;
     setIsSaving(true);
     try {
-      await regulationsService.createRule({
-        code: formCode || `RULE-${Date.now().toString().slice(-6)}`,
-        title: formTitle,
-        description: formSourceReference,
-        region: formRegion,
-        vehicleType: formVehicleType,
-        maxWeightKg: Number(formMaxWeightTons || 0) * 1000,
-        restrictStartTime: formRestrictWindow.split('-')[0]?.trim() || null,
-        restrictEndTime: formRestrictWindow.split('-')[1]?.trim() || null,
-        isActive: true,
-      } as Partial<RegulationRule>);
-
-      addToast(t('regulations.ruleSaved'), 'success');
-      setIsModalOpen(false);
-      resetForm();
-      await fetchRules();
-    } catch (err) {
-      addToast(err instanceof Error ? err.message : t('app.error'), 'error');
+      const payload: Partial<RegulationRule> = {
+        provinceCode: formData.provinceCode.trim(),
+        routeName: formData.routeName.trim(),
+        vehicleType: formData.vehicleType.trim(),
+        startTime: formData.startTime.trim() || null,
+        endTime: formData.endTime.trim() || null,
+        maxWeightTons: formData.maxWeightTons ? Number(formData.maxWeightTons) : null,
+        estimatedFineVnd: formData.estimatedFineVnd ? Number(formData.estimatedFineVnd) : null,
+        sourceReference: formData.sourceReference.trim(),
+        isActive: formData.isActive,
+        version: editingRule?.version,
+      };
+      if (editingRule) {
+        await regulationsService.updateRule(editingRule.id, payload, editingRule.version);
+        addToast('Đã cập nhật quy định cấm đường / giờ tải.', 'success');
+        setIsModalOpen(false);
+      } else {
+        await regulationsService.createRule(payload);
+        addToast('Đã tạo quy định phạt luồng mới.', 'success');
+        if (createAnother) {
+          setFormData(emptyRuleForm);
+          setIsDirty(false);
+        } else {
+          setIsModalOpen(false);
+        }
+      }
+      await table.reload();
+    } catch (err: any) {
+      addToast(err?.response?.data?.message || 'Không thể lưu quy định.', 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setIsSaving(true);
+    try {
+      await regulationsService.softDelete(deleteTarget.id);
+      addToast(`Đã xóa mềm quy định tại ${deleteTarget.routeName}.`, 'success');
+      setDeleteTarget(null);
+      await table.reload();
+    } catch (err: any) {
+      addToast(err?.response?.data?.message || 'Không thể xóa quy định.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const chips: ActiveChip[] = useMemo(() => {
+    const out: ActiveChip[] = [];
+    if (table.search.trim()) out.push({ key: 'q', label: `Tìm: ${table.search}`, onRemove: () => table.setSearch('') });
+    if (table.filters.provinceCode !== 'ALL') {
+      out.push({
+        key: 'prov',
+        label: `Tỉnh: ${table.filters.provinceCode}`,
+        onRemove: () => table.updateFilter('provinceCode', 'ALL'),
+      });
+    }
+    if (table.filters.isActive !== 'ALL') {
+      out.push({
+        key: 'active',
+        label: table.filters.isActive === 'true' ? 'Đang hiệu lực' : 'Ngưng áp dụng',
+        onRemove: () => table.updateFilter('isActive', 'ALL'),
+      });
+    }
+    return out;
+  }, [table]);
+
   const columns: Column<RegulationRule>[] = [
     {
-      key: 'code',
-      header: t('regulations.ruleCode'),
-      width: 130,
+      key: 'provinceCode',
+      header: 'Địa bàn',
       sortable: true,
+      csvValue: (val) => String(val),
       render: (val: string) => <span className="vdbus-cell__mono">{val}</span>,
     },
     {
-      key: 'region',
-      header: t('regulations.region'),
-      width: 120,
+      key: 'routeName',
+      header: 'Tuyến / Khu vực áp dụng',
       sortable: true,
-    },
-    {
-      key: 'title',
-      header: t('regulations.title2'),
+      csvValue: (val) => String(val),
       render: (val: string, row: RegulationRule) => (
         <div>
-          <span className="vdbus-cell__primary">{val}</span>
-          {row.description && <div className="vdbus-cell__sub">{row.description}</div>}
+          <div className="vdbus-cell__primary">{val}</div>
+          {row.sourceReference && <div className="vdbus-cell__sub">{row.sourceReference}</div>}
         </div>
       ),
     },
     {
       key: 'vehicleType',
-      header: t('regulations.vehicleType'),
-      width: 160,
+      header: 'Loại xe bị giới hạn',
+      csvValue: (val) => String(val),
     },
     {
-      key: 'restrictStartTime',
-      header: t('regulations.restrictWindow'),
-      width: 170,
-      sortable: true,
-      render: (_: string | null, row: RegulationRule) =>
-        row.restrictStartTime && row.restrictEndTime ? (
-          `${row.restrictStartTime} - ${row.restrictEndTime}`
+      key: 'startTime',
+      header: 'Khung giờ cấm',
+      csvValue: (_v, r) => (r.startTime && r.endTime ? `${r.startTime} - ${r.endTime}` : 'Cấm 24/24'),
+      render: (_v, row) =>
+        row.startTime && row.endTime ? (
+          <span>{row.startTime} - {row.endTime}</span>
         ) : (
-          <span className="vdbus-cell__empty">-</span>
+          <Badge variant="warning">Cả ngày</Badge>
         ),
     },
     {
-      key: 'maxWeightKg',
-      header: t('regulations.maxWeight'),
+      key: 'maxWeightTons',
+      header: 'Tải trọng giới hạn',
       isNumeric: true,
       sortable: true,
-      width: 130,
-      csvValue: (_v, row) => row.maxWeightKg / 1000,
-      render: (val: number) => `${formatNumber(val / 1000, 1)} t`,
+      csvValue: (val) => (val != null ? val : ''),
+      render: (val: number | null) => (val != null ? `${formatNumberVi(val, 1)} t` : '—'),
     },
     {
-      key: 'effectiveFrom',
-      header: t('regulations.effectiveFrom'),
-      width: 120,
+      key: 'estimatedFineVnd',
+      header: 'Mức phạt dự kiến',
+      isNumeric: true,
       sortable: true,
-      render: (val: string) => formatDate(val),
+      csvValue: (val) => (val != null ? val : 0),
+      render: (val: number | null) => (val != null ? formatVnd(val) : '—'),
     },
     {
       key: 'isActive',
-      header: t('common.status'),
-      width: 110,
+      header: 'Hiệu lực',
+      sortable: true,
+      csvValue: (val) => (val ? 'Đang hiệu lực' : 'Ngưng áp dụng'),
       render: (val: boolean) =>
-        val ? (
-          <Badge variant="success">{t('status.active')}</Badge>
-        ) : (
-          <Badge variant="neutral">{t('status.inactive')}</Badge>
-        ),
+        val ? <Badge variant="success">Đang hiệu lực</Badge> : <Badge variant="neutral">Ngưng áp dụng</Badge>,
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      render: (_v, row) => (
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Button variant="ghost" size="sm" onClick={() => openEdit(row)} title="Sửa quy định">
+            <IconEdit size={13} />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(row)} title="Xóa mềm">
+            <IconTrash size={13} />
+          </Button>
+        </div>
+      ),
     },
   ];
 
   return (
     <div className="vdbus-page">
       <PageHeader
-        title={t('regulations.title')}
-        subtitle={t('regulations.subtitle')}
-        breadcrumbs={[
-          { label: t('nav.group.compliance') },
-          { label: t('nav.regulations') },
-        ]}
+        title="Quy định Giờ cấm & Phân luồng"
+        subtitle="Danh mục khung giờ cấm tải nội đô và tải trọng tối đa theo Quyết định UBND các tỉnh/thành"
+        badge={<Badge variant="info">{formatIntVi(table.totalCount)} Quy định</Badge>}
         actions={
-          <>
-            <Button variant="outline" size="sm" onClick={fetchRules} disabled={isLoading}>
-              <IconRefresh size={14} /> {t('common.refresh')}
+          <div className="vdbus-toolbar__actions">
+            <Button variant="outline" size="sm" onClick={table.reload} disabled={table.isLoading}>
+              <IconRefresh size={14} /> Làm mới
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setIsModalOpen(true)}>
-              <IconPlus size={14} /> {t('regulations.createRule')}
+            <Button variant="primary" size="sm" onClick={openCreate}>
+              <IconPlus size={14} /> Thêm quy định
             </Button>
-          </>
+          </div>
         }
       />
 
-      <Banner variant="info" title={t('regulations.title')}>
-        {t('regulations.subtitle')}
+      <Banner variant="info" title="Lưu ý tuân thủ phân luồng">
+        Mọi quy định cần đối chiếu văn bản UBND tỉnh trước khi áp dụng tự động chặn điều xe.
       </Banner>
 
-      <div className="vdbus-panel">
-        <DataTable
-          data={table.items}
-          columns={columns}
-          rowKey={(r) => r.id}
-          isLoading={isLoading}
-          isError={Boolean(loadError)}
-          errorMessage={loadError ?? undefined}
-          onRetry={fetchRules}
-          sortColumn={table.sortColumn}
-          sortDirection={table.sortDirection}
-          onSort={table.toggleSort}
-          emptyText={t('regulations.noRule')}
-          csvFileName={`vdbus-quy-dinh-${new Date().toISOString().slice(0, 10)}.csv`}
-          pagination={{
-            pageIndex: table.pageIndex,
-            pageSize: table.pageSize,
-            totalItems: table.totalItems,
-            onPageChange: table.setPageIndex,
-            onPageSizeChange: table.setPageSize,
-          }}
-        />
+      <div className="vdbus-toolbar">
+        <div className="vdbus-toolbar__search">
+          <Input
+            placeholder="Tìm theo tuyến đường, loại xe, văn bản (không cần dấu)..."
+            value={table.search}
+            onChange={(e) => table.setSearch(e.target.value)}
+            prefixElement={<IconSearch size={14} />}
+            size="sm"
+          />
+        </div>
+        <div className="vdbus-toolbar__filter">
+          <Select
+            size="sm"
+            value={table.filters.provinceCode}
+            onChange={(e) => table.updateFilter('provinceCode', e.target.value)}
+            options={[{ value: 'ALL', label: 'Tất cả tỉnh/thành' }, ...PROVINCE_OPTIONS]}
+          />
+        </div>
+        <div className="vdbus-toolbar__filter">
+          <Select
+            size="sm"
+            value={table.filters.isActive}
+            onChange={(e) => table.updateFilter('isActive', e.target.value)}
+            options={[
+              { value: 'ALL', label: 'Tất cả hiệu lực' },
+              { value: 'true', label: 'Đang hiệu lực' },
+              { value: 'false', label: 'Ngưng áp dụng' },
+            ]}
+          />
+        </div>
       </div>
 
-      {/* Modal thêm quy định */}
+      <SavedViewsBar
+        chips={chips}
+        savedViews={table.savedViews}
+        onResetAll={table.resetAll}
+        onSaveView={table.saveCurrentView}
+        onApplyView={table.applySavedView}
+        onDeleteView={table.deleteSavedView}
+      />
+
+      <DataTable
+        data={table.items}
+        columns={columns}
+        rowKey={(r) => r.id}
+        isLoading={table.isLoading}
+        isError={Boolean(table.error)}
+        errorMessage={table.error ?? undefined}
+        onRetry={table.reload}
+        sortRules={table.sortRules}
+        onSortMulti={table.setSortRules}
+        columnStorageKey="regulations_table"
+        csvFileName="danh_sach_quy_dinh.csv"
+        excelFileName="danh_sach_quy_dinh.xls"
+        exportAllData={async () => {
+          const res = await regulationsService.getPaged({ page: 1, pageSize: 100, search: table.search });
+          return res.items ?? [];
+        }}
+        pagination={{
+          pageIndex: table.page,
+          pageSize: table.pageSize,
+          totalItems: table.totalCount,
+          onPageChange: table.setPage,
+          onPageSizeChange: table.setPageSize,
+        }}
+      />
+
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={t('regulations.createRule')}
+        onClose={() => (isDirty ? setConfirmExitOpen(true) : setIsModalOpen(false))}
+        title={editingRule ? `Sửa quy định: ${editingRule.routeName}` : 'Thêm quy định giờ cấm / tải trọng'}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setIsModalOpen(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button variant="primary" onClick={handleCreateRule} disabled={isSaving}>
-              {isSaving ? t('app.loading') : t('common.save')}
+            <Button variant="ghost" onClick={() => (isDirty ? setConfirmExitOpen(true) : setIsModalOpen(false))}>Hủy</Button>
+            {!editingRule && (
+              <Button variant="outline" onClick={() => handleSave(true)} disabled={isSaving}>
+                Lưu &amp; Tạo tiếp
+              </Button>
+            )}
+            <Button variant="primary" onClick={() => handleSave(false)} disabled={isSaving}>
+              {isSaving ? 'Đang lưu...' : 'Lưu quy định'}
             </Button>
           </>
         }
       >
-        <div className="vdbus-form">
-          <FormField label={t('regulations.ruleCode')}>
-            <Input
-              value={formCode}
-              onChange={(e) => setFormCode(e.target.value)}
-              placeholder="RULE-2026-001"
-            />
-          </FormField>
-
-          <FormField label={t('regulations.title2')} required>
-            <Input
-              value={formTitle}
-              onChange={(e) => setFormTitle(e.target.value)}
-              placeholder={t('common.required')}
-            />
-          </FormField>
-
-          <FormField label={t('regulations.region')} required>
+        <div className="vdbus-form-stack">
+          <FormField label="Tỉnh / Thành phố" required error={formErrors.provinceCode}>
             <Select
-              value={formRegion}
-              onChange={(e) => setFormRegion(e.target.value)}
+              value={formData.provinceCode}
+              onChange={(e) => { setFormData({ ...formData, provinceCode: e.target.value }); setIsDirty(true); }}
+              options={PROVINCE_OPTIONS}
+            />
+          </FormField>
+          <FormField label="Tên tuyến đường / Khu vực" required error={formErrors.routeName}>
+            <Input
+              value={formData.routeName}
+              onChange={(e) => { setFormData({ ...formData, routeName: e.target.value }); setIsDirty(true); }}
+              placeholder="Vành đai 3 / Nội đô Hà Nội"
+            />
+          </FormField>
+          <FormField label="Loại xe áp dụng">
+            <Input
+              value={formData.vehicleType}
+              onChange={(e) => { setFormData({ ...formData, vehicleType: e.target.value }); setIsDirty(true); }}
+              placeholder="Xe tải trên 2,5 tấn"
+            />
+          </FormField>
+          <div className="vdbus-form-row">
+            <FormField label="Giờ bắt đầu cấm (HH:mm)">
+              <Input
+                value={formData.startTime}
+                onChange={(e) => { setFormData({ ...formData, startTime: e.target.value }); setIsDirty(true); }}
+                placeholder="06:00"
+              />
+            </FormField>
+            <FormField label="Giờ kết thúc cấm (HH:mm)">
+              <Input
+                value={formData.endTime}
+                onChange={(e) => { setFormData({ ...formData, endTime: e.target.value }); setIsDirty(true); }}
+                placeholder="09:00"
+              />
+            </FormField>
+          </div>
+          <div className="vdbus-form-row">
+            <FormField label="Tải trọng tối đa (tấn)" error={formErrors.maxWeightTons}>
+              <Input
+                type="number"
+                step="0.5"
+                value={formData.maxWeightTons}
+                onChange={(e) => { setFormData({ ...formData, maxWeightTons: e.target.value }); setIsDirty(true); }}
+              />
+            </FormField>
+            <FormField label="Mức phạt dự kiến (VND)" error={formErrors.estimatedFineVnd}>
+              <Input
+                type="number"
+                value={formData.estimatedFineVnd}
+                onChange={(e) => { setFormData({ ...formData, estimatedFineVnd: e.target.value }); setIsDirty(true); }}
+              />
+            </FormField>
+          </div>
+          <FormField label="Văn bản tham chiếu">
+            <Input
+              value={formData.sourceReference}
+              onChange={(e) => { setFormData({ ...formData, sourceReference: e.target.value }); setIsDirty(true); }}
+              placeholder="Quyết định 24/2020/QĐ-UBND"
+            />
+          </FormField>
+          <FormField label="Trạng thái hiệu lực">
+            <Select
+              value={String(formData.isActive)}
+              onChange={(e) => { setFormData({ ...formData, isActive: e.target.value === 'true' }); setIsDirty(true); }}
               options={[
-                { value: 'HN', label: 'Hà Nội' },
-                { value: 'HCM', label: 'TP. Hồ Chí Minh' },
-                { value: 'DN', label: 'Đà Nẵng' },
-                { value: 'HP', label: 'Hải Phòng' },
-                { value: 'QN', label: 'Quảng Ninh' },
+                { value: 'true', label: 'Đang hiệu lực' },
+                { value: 'false', label: 'Ngưng áp dụng' },
               ]}
-            />
-          </FormField>
-
-          <FormField label={t('regulations.vehicleType')}>
-            <Input
-              value={formVehicleType}
-              onChange={(e) => setFormVehicleType(e.target.value)}
-              placeholder="Xe tải trên 2.5 tấn"
-            />
-          </FormField>
-
-          <FormField label={t('regulations.maxWeight')}>
-            <Input
-              type="number"
-              step="0.5"
-              value={formMaxWeightTons}
-              onChange={(e) => setFormMaxWeightTons(e.target.value)}
-              placeholder="2.5"
-              isTabular
-            />
-          </FormField>
-
-          <FormField label={t('regulations.restrictWindow')}>
-            <Input
-              value={formRestrictWindow}
-              onChange={(e) => setFormRestrictWindow(e.target.value)}
-              placeholder="06:00 - 09:00, 16:30 - 19:30"
-            />
-          </FormField>
-
-          <FormField
-            label={t('common.description')}
-            helperText={t('regulations.subtitle')}
-          >
-            <Input
-              value={formSourceReference}
-              onChange={(e) => setFormSourceReference(e.target.value)}
-              placeholder="Quyet dinh so 24/2020/QD-UBND"
             />
           </FormField>
         </div>
       </Modal>
+
+      <ConfirmModal
+        isOpen={confirmExitOpen}
+        title="Xác nhận thoát biểu mẫu"
+        message="Bạn có thay đổi chưa lưu. Đóng biểu mẫu quy định?"
+        confirmLabel="Đóng không lưu"
+        onConfirm={() => { setConfirmExitOpen(false); setIsModalOpen(false); }}
+        onCancel={() => setConfirmExitOpen(false)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Xóa mềm quy định"
+        message={`Xác nhận xóa mềm quy định tuyến "${deleteTarget?.routeName}"?`}
+        confirmLabel="Xóa mềm"
+        isSubmitting={isSaving}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

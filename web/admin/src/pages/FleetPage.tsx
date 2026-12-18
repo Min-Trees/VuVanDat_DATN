@@ -30,6 +30,7 @@ import {
   type AvailabilitySummary,
 } from '../services/apiService.modules';
 import { useDataTable } from '../hooks/useDataTable';
+import { vehiclesService, type Vehicle } from '../services/apiService';
 import '../styles/Page.scss';
 
 const DOC_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
@@ -74,6 +75,7 @@ export const FleetPage: React.FC = () => {
   const [leases, setLeases] = useState<LeasedVehicle[]>([]);
   const [availability, setAvailability] = useState<VehicleAvailabilitySchedule[]>([]);
   const [summary, setSummary] = useState<AvailabilitySummary | null>(null);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -107,7 +109,7 @@ export const FleetPage: React.FC = () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [d, tr, ti, sp, cl, as, lz, av, sm] = await Promise.all([
+      const [d, tr, ti, sp, cl, as, lz, av, sm, veh] = await Promise.all([
         fleetService.getDocuments(),
         fleetService.getTrailers(),
         fleetService.getTires(),
@@ -117,6 +119,7 @@ export const FleetPage: React.FC = () => {
         fleetService.getLeasedVehicles(),
         fleetService.getAvailability(),
         fleetService.getAvailabilitySummary(),
+        vehiclesService.getVehicles().catch(() => []),
       ]);
       setDocuments(d);
       setTrailers(tr);
@@ -127,6 +130,7 @@ export const FleetPage: React.FC = () => {
       setLeases(lz);
       setAvailability(av);
       setSummary(sm);
+      setVehicles(veh);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Không thể tải dữ liệu đội xe.');
     } finally {
@@ -157,9 +161,17 @@ export const FleetPage: React.FC = () => {
     }
     setIsSaving(true);
     try {
+      const matchedVehicle = vehicles.find(
+        (v) => v.id === formVehicleId || v.licensePlate.toLowerCase() === formLicensePlate.trim().toLowerCase()
+      ) ?? vehicles[0];
+      if (!matchedVehicle) {
+        addToast('Chưa có phương tiện hợp lệ để gắn giấy tờ.', 'error');
+        setIsSaving(false);
+        return;
+      }
       await fleetService.createDocument({
-        vehicleId: formVehicleId || '00000000-0000-0000-0000-000000000000',
-        licensePlate: formLicensePlate,
+        vehicleId: formVehicleId || matchedVehicle.id,
+        licensePlate: formLicensePlate.trim() || matchedVehicle.licensePlate,
         type: Number(formDocType),
         documentNumber: formDocNumber,
         issuer: formIssuer,
@@ -209,7 +221,12 @@ export const FleetPage: React.FC = () => {
 
   const handleCoupleTrailer = async (trailerId: string) => {
     try {
-      await fleetService.coupleTrailer(trailerId, '00000000-0000-0000-0000-000000000000');
+      const tractor = vehicles[0];
+      if (!tractor) {
+        addToast('Chưa có xe đầu kéo để ghép rơ-moóc.', 'warning');
+        return;
+      }
+      await fleetService.coupleTrailer(trailerId, tractor.id);
       addToast(t('fleet.trailerCoupled'), 'success');
       await fetchAll();
     } catch (err) {

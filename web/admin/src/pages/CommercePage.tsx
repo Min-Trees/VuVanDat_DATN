@@ -30,6 +30,7 @@ import {
   type ServiceLevelAgreement,
 } from '../services/apiService.modules';
 import { useDataTable } from '../hooks/useDataTable';
+import { customersService, type Customer } from '../services/apiService';
 import '../styles/Page.scss';
 
 const LEAD_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
@@ -90,6 +91,7 @@ export const CommercePage: React.FC = () => {
   const [discounts, setDiscounts] = useState<DiscountPolicy[]>([]);
   const [slas, setSlas] = useState<ServiceLevelAgreement[]>([]);
   const [activities, setActivities] = useState<LeadActivity[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -121,7 +123,7 @@ export const CommercePage: React.FC = () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [l, r, q, c, p, s, d, sl] = await Promise.all([
+      const [l, r, q, c, p, s, d, sl, custs] = await Promise.all([
         commerceService.getLeads(),
         commerceService.getTransportRequests(),
         commerceService.getQuotations(),
@@ -130,6 +132,7 @@ export const CommercePage: React.FC = () => {
         commerceService.getSurcharges(),
         commerceService.getDiscountPolicies(),
         commerceService.getSlas(),
+        customersService.getCustomers().catch(() => []),
       ]);
       setLeads(l);
       setRequests(r);
@@ -139,6 +142,7 @@ export const CommercePage: React.FC = () => {
       setSurcharges(s);
       setDiscounts(d);
       setSlas(sl);
+      setCustomers(custs);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Không thể tải dữ liệu kinh doanh.');
     } finally {
@@ -233,8 +237,13 @@ export const CommercePage: React.FC = () => {
 
   const handleCalculateQuotation = async () => {
     try {
+      const targetCustomer = customers[0];
+      if (!targetCustomer) {
+        addToast('Chưa có khách hàng B2B trong hệ thống để tính báo giá.', 'warning');
+        return;
+      }
       const calc = await commerceService.calculateQuotation({
-        customerId: '00000000-0000-0000-0000-000000000000',
+        customerId: targetCustomer.id,
         distanceKm: 150,
         weightKg: 5000,
         vehicleType: 'MediumTruck',
@@ -249,9 +258,14 @@ export const CommercePage: React.FC = () => {
 
   const handleCreateContract = async () => {
     try {
+      const targetCustomer = customers[0];
+      if (!targetCustomer) {
+        addToast('Chưa có khách hàng B2B để tạo hợp đồng.', 'warning');
+        return;
+      }
       await commerceService.createContract({
-        customerName: 'Khách hàng mới',
-        customerId: '00000000-0000-0000-0000-000000000000',
+        customerName: targetCustomer.name,
+        customerId: targetCustomer.id,
         type: 2,
         status: 1,
         effectiveFromUtc: new Date().toISOString(),

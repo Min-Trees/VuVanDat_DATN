@@ -10,14 +10,14 @@ import 'package:vdbus_driver/core/sync/sync_queue.dart';
 import 'package:vdbus_driver/screens/document_wallet_screen.dart';
 import 'package:vdbus_driver/screens/fuel_entry_screen.dart';
 import 'package:vdbus_driver/services/api_service.dart';
-
+import 'test_token.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('DocumentWalletScreen & FuelEntryScreen Tests', () {
     testWidgets('renders document wallet items and expiration indicators', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({
-        'vdbus_driver_token': 'test-token',
+        'vdbus_driver_token': testJwt,
         'vdbus_driver_vehicle_id': 'e1000000-0000-0000-0000-000000000001',
         'vdbus_driver_id': 'd1000000-0000-0000-0000-000000000001',
       });
@@ -86,7 +86,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       SharedPreferences.setMockInitialValues({
-        'vdbus_driver_token': 'test-token',
+        'vdbus_driver_token': testJwt,
         'vdbus_driver_vehicle_id': 'e1000000-0000-0000-0000-000000000001',
         'vdbus_driver_id': 'd1000000-0000-0000-0000-000000000001',
       });

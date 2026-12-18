@@ -27,6 +27,7 @@ import {
   type DriverRanking,
 } from '../services/apiService.modules';
 import { useDataTable } from '../hooks/useDataTable';
+import { driversService, type Driver } from '../services/apiService';
 import '../styles/Page.scss';
 
 const ATTENDANCE_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
@@ -72,6 +73,7 @@ export const DriverManagementPage: React.FC = () => {
   const [kpis, setKpis] = useState<DriverKpi[]>([]);
   const [violations, setViolations] = useState<DriverViolation[]>([]);
   const [rankings, setRankings] = useState<DriverRanking[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export const DriverManagementPage: React.FC = () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [sh, at, pr, ad, kp, vi, rk] = await Promise.all([
+      const [sh, at, pr, ad, kp, vi, rk, dr] = await Promise.all([
         driverManagementService.getShifts(),
         driverManagementService.getAttendance(),
         driverManagementService.getPayrolls(),
@@ -106,6 +108,7 @@ export const DriverManagementPage: React.FC = () => {
         driverManagementService.getKpis(),
         driverManagementService.getViolations(),
         driverManagementService.getRankings(),
+        driversService.getDrivers().catch(() => []),
       ]);
       setShifts(sh);
       setAttendance(at);
@@ -114,6 +117,7 @@ export const DriverManagementPage: React.FC = () => {
       setKpis(kp);
       setViolations(vi);
       setRankings(rk);
+      setDrivers(dr);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Không thể tải dữ liệu tài xế.');
     } finally {
@@ -142,9 +146,17 @@ export const DriverManagementPage: React.FC = () => {
     }
     setIsSaving(true);
     try {
+      const matched = drivers.find(
+        (d) => d.id === formDriverId || d.fullName.toLowerCase() === formDriverName.trim().toLowerCase()
+      ) ?? drivers[0];
+      if (!matched) {
+        addToast('Không tìm thấy tài xế hợp lệ để phân ca.', 'error');
+        setIsSaving(false);
+        return;
+      }
       await driverManagementService.createShift({
-        driverId: formDriverId || '00000000-0000-0000-0000-000000000000',
-        driverName: formDriverName,
+        driverId: formDriverId || matched.id,
+        driverName: formDriverName.trim() || matched.fullName,
         shiftStartUtc: new Date(formShiftStart).toISOString(),
         shiftEndUtc: new Date(formShiftEnd).toISOString(),
         shiftType: formShiftType,
@@ -174,9 +186,14 @@ export const DriverManagementPage: React.FC = () => {
 
   const handleCalculatePayroll = async () => {
     try {
+      const targetDriver = drivers[0];
+      if (!targetDriver) {
+        addToast('Chưa có dữ liệu tài xế để tính lương.', 'warning');
+        return;
+      }
       await driverManagementService.calculatePayroll({
-        driverId: '00000000-0000-0000-0000-000000000000',
-        driverName: 'Tài xế',
+        driverId: targetDriver.id,
+        driverName: targetDriver.fullName,
         periodStartUtc: new Date(Date.now() - 30 * 86400000).toISOString(),
         periodEndUtc: new Date().toISOString(),
       });
@@ -189,9 +206,14 @@ export const DriverManagementPage: React.FC = () => {
 
   const handleCreateAdvance = async () => {
     try {
+      const targetDriver = drivers[0];
+      if (!targetDriver) {
+        addToast('Chưa có dữ liệu tài xế để tạo tạm ứng.', 'warning');
+        return;
+      }
       await driverManagementService.createAdvance({
-        driverId: '00000000-0000-0000-0000-000000000000',
-        driverName: 'Tài xế',
+        driverId: targetDriver.id,
+        driverName: targetDriver.fullName,
         amountVnd: 1000000,
         status: 1,
         purpose: t('driver.advancePurpose'),

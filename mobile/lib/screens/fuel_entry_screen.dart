@@ -35,6 +35,18 @@ class _FuelEntryScreenState extends State<FuelEntryScreen> {
   bool _isSubmitting = false;
   String? _submittedSyncId;
   String? _errorMessage;
+  List<Map<String, dynamic>> _fuelHistory = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFuelHistory();
+  }
+
+  Future<void> _loadFuelHistory() async {
+    final list = await ApiService.getFuelHistory(vehicleId: widget.vehicleId);
+    if (mounted) setState(() => _fuelHistory = list);
+  }
 
   double get _totalVnd {
     final litres = double.tryParse(_litresController.text) ?? 0.0;
@@ -488,6 +500,35 @@ class _FuelEntryScreenState extends State<FuelEntryScreen> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 20),
+                const Text(
+                  'Lịch sử phiếu nhiên liệu & Trạng thái duyệt',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const SizedBox(height: 8),
+                if (_fuelHistory.isEmpty)
+                  const Text('Chưa có phiếu nhiên liệu nào gần đây.', style: TextStyle(fontSize: 12, color: VDBusColors.textSecondary))
+                else
+                  ..._fuelHistory.take(5).map((f) {
+                    final st = f['approvalStatus']?.toString() ?? 'Pending';
+                    final label = st == 'Approved' ? 'Đã duyệt' : st == 'Rejected' ? 'Từ chối' : 'Chờ duyệt';
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        dense: true,
+                        title: Text('${f['stationName'] ?? 'Trạm xăng'} · ${f['fuelLitre'] ?? 0} L'),
+                        subtitle: Text('Số tiền: ${f['totalAmountVnd'] ?? 0} đ'),
+                        trailing: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: st == 'Approved' ? VDBusColors.successText : st == 'Rejected' ? VDBusColors.errorText : VDBusColors.warningText,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
               ],
             ),
           ),

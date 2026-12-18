@@ -86,7 +86,9 @@ export const UsersPage: React.FC = () => {
 
   useEffect(() => {
     table.setFilter(
-      roleFilter === 'ALL' ? null : (user) => user.role === roleFilter
+      roleFilter === 'ALL'
+        ? null
+        : (user) => String(user.role).toLowerCase() === roleFilter.toLowerCase()
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roleFilter]);
@@ -94,11 +96,15 @@ export const UsersPage: React.FC = () => {
   const handleCreate = async () => {
     setFormError(null);
     if (!form.email.trim()) {
-      setFormError(t('validation.required'));
+      setFormError('Email đăng nhập là bắt buộc.');
+      return;
+    }
+    if (!form.fullName.trim()) {
+      setFormError('Họ và tên người dùng là bắt buộc.');
       return;
     }
     if (!form.password.trim()) {
-      setFormError(t('validation.required'));
+      setFormError('Mật khẩu khởi tạo là bắt buộc.');
       return;
     }
     setIsSaving(true);

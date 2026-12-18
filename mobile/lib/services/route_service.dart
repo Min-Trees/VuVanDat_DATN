@@ -93,7 +93,7 @@ class RouteService {
     if (points.length < 2) return null;
     return RouteResult(
       points: points,
-      distanceKm: (route['distance'] as num?)?.toDouble() ?? 0,
+      distanceKm: ((route['distance'] as num?)?.toDouble() ?? 0) / 1000.0,
       durationMinutes: ((route['duration'] as num?)?.toDouble() ?? 0) / 60,
       isRealRoad: true,
       provider: 'osrm',

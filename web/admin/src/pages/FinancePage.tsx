@@ -26,6 +26,7 @@ import {
   type ProfitAnalysis,
 } from '../services/apiService.modules';
 import { useDataTable } from '../hooks/useDataTable';
+import { customersService, tripsService, type Customer, type Trip } from '../services/apiService';
 import '../styles/Page.scss';
 
 const RECEIVABLE_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
@@ -76,6 +77,8 @@ export const FinancePage: React.FC = () => {
   const [budgets, setBudgets] = useState<OperatingBudget[]>([]);
   const [profitAnalysis, setProfitAnalysis] = useState<ProfitAnalysis[]>([]);
   const [profitDimension, setProfitDimension] = useState('1');
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [trips, setTrips] = useState<Trip[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -102,18 +105,22 @@ export const FinancePage: React.FC = () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [rc, vc, st, cn, bg] = await Promise.all([
+      const [rc, vc, st, cn, bg, custs, trps] = await Promise.all([
         financeService.getReceivables(),
         financeService.getVouchers(),
         financeService.getSettlements(),
         financeService.getCostNorms(),
         financeService.getBudgets(),
+        customersService.getCustomers().catch(() => []),
+        tripsService.getTrips().catch(() => []),
       ]);
       setReceivables(rc);
       setVouchers(vc);
       setSettlements(st);
       setCostNorms(cn);
       setBudgets(bg);
+      setCustomers(custs);
+      setTrips(trps);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Không thể tải dữ liệu tài chính.');
     } finally {
@@ -163,12 +170,20 @@ export const FinancePage: React.FC = () => {
     }
     setIsSaving(true);
     try {
+      const matchedCust = customers.find(
+        (c) => c.name.toLowerCase() === formCustomerName.trim().toLowerCase()
+      ) ?? customers[0];
+      if (!matchedCust) {
+        addToast('Chưa có khách hàng hợp lệ để lập phiếu thu.', 'error');
+        setIsSaving(false);
+        return;
+      }
       await financeService.createVoucher({
         voucherCode: `CV-${Date.now().toString().slice(-6)}`,
         type: 1,
         status: 1,
-        customerId: '00000000-0000-0000-0000-000000000000',
-        customerName: formCustomerName,
+        customerId: matchedCust.id,
+        customerName: formCustomerName.trim() || matchedCust.name,
         amountVnd: Number(formAmount || 0),
         paymentMethod: formPaymentMethod,
         referenceNumber: formReference,
@@ -198,10 +213,15 @@ export const FinancePage: React.FC = () => {
 
   const handleSettleTrip = async () => {
     try {
+      const targetTrip = trips[0];
+      if (!targetTrip) {
+        addToast('Chưa có chuyến xe nào để quyết toán.', 'warning');
+        return;
+      }
       await financeService.settleTrip({
         settlementCode: `ST-${Date.now().toString().slice(-6)}`,
-        tripId: '00000000-0000-0000-0000-000000000000',
-        tripCode: 'TRIP-001',
+        tripId: targetTrip.id,
+        tripCode: targetTrip.tripCode,
         status: 1,
         revenueVnd: 5000000,
       });

@@ -21,6 +21,9 @@ public class TelemetryDto
     public double Longitude { get; set; }
     public double SpeedKmh { get; set; }
     public double HeadingDegrees { get; set; }
+    public double? AccuracyMeters { get; set; }
+    public int? BatteryPercent { get; set; }
+    public string? NetworkStatus { get; set; }
     public double? TemperatureCelsius { get; set; } // Chuỗi lạnh (-25C to +10C)
     public double? HumidityPercentage { get; set; }
     public double? FuelLevelPercentage { get; set; }

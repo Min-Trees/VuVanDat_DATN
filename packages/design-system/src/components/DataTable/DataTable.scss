@@ -11,13 +11,70 @@
   border-width: var(--vdbus-border-width);
   border-style: solid;
   border-color: var(--vdbus-color-border-subtle);
-  border-radius: var(--vdbus-radius-md);
+  border-radius: var(--vdbus-radius-card);
   background-color: var(--vdbus-color-bg-surface);
   overflow: hidden;
 }
 
+.vdbus-datatable__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--vdbus-space-2);
+  padding: var(--vdbus-space-2) var(--vdbus-space-4);
+  border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  background-color: var(--vdbus-color-bg-subtle);
+  font-size: var(--vdbus-font-size-xs);
+}
+
+.vdbus-datatable__bulk-info {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+  color: var(--vdbus-color-primary);
+  font-weight: var(--vdbus-font-weight-semibold);
+}
+
+.vdbus-datatable__col-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+}
+
+.vdbus-datatable__col-popover {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: $z-dropdown;
+  min-width: 210px;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-top: var(--vdbus-space-1);
+  padding: var(--vdbus-space-2);
+  background-color: var(--vdbus-color-bg-surface);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-default);
+  border-radius: var(--vdbus-radius-md);
+  box-shadow: var(--vdbus-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-1);
+}
+
+.vdbus-datatable__col-item {
+  display: flex;
+  align-items: center;
+  gap: var(--vdbus-space-2);
+  font-size: var(--vdbus-font-size-xs);
+  color: var(--vdbus-color-text-primary);
+  cursor: pointer;
+  padding: 3px var(--vdbus-space-1);
+}
+
 .vdbus-datatable-scroll {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: 62vh;
   width: 100%;
 
   @include scrollbar-thin;
@@ -27,15 +84,18 @@
   width: 100%;
   border-collapse: collapse;
   font-family: var(--vdbus-font-family);
-  font-size: var(--vdbus-font-size-base);
+  font-size: var(--vdbus-font-size-sm);
   text-align: left;
 }
 
 .vdbus-datatable__th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   background-color: var(--vdbus-color-bg-subtle);
   color: var(--vdbus-color-text-secondary);
   font-weight: var(--vdbus-font-weight-medium);
-  font-size: var(--vdbus-font-size-xs);
+  font-size: var(--vdbus-font-size-2xs);
   text-transform: uppercase;
   letter-spacing: 0.03em;
   border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-default);
@@ -63,9 +123,16 @@
 }
 
 .vdbus-datatable__sort-icon {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  gap: 2px;
   color: var(--vdbus-color-text-muted);
+}
+
+.vdbus-datatable__sort-order {
+  font-size: 9px;
+  font-weight: var(--vdbus-font-weight-bold);
+  color: var(--vdbus-color-primary);
 }
 
 .vdbus-datatable__td {

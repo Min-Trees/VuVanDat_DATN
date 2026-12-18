@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vdbus_driver/screens/trip_offer_screen.dart';
 import 'package:vdbus_driver/screens/truck_navigation_screen.dart';
 import 'package:vdbus_driver/services/api_service.dart';
-
+import 'test_token.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -18,28 +18,31 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     SharedPreferences.setMockInitialValues({
-      'vdbus_driver_token': 'test-token',
+      'vdbus_driver_token': testJwt,
     });
 
-    // Backend trả về 1 đơn hàng đang chờ -> màn hình phải hiển thị đề nghị.
+    // Backend trả về 1 đơn hàng đang chờ điều xe/đã gán (OrderStatus: 2=PendingDispatch, 3=Assigned).
     ApiService.client = MockClient((request) async {
-      expect(request.url.path, endsWith('/orders'));
+      expect(request.url.path, endsWith('/orders/paged'));
       return http.Response(
-        jsonEncode([
-          {
-            'id': '0a000000-0000-0000-0000-000000000009',
-            'orderCode': 'ORD-TEST-001',
-            'status': 0,
-            'customer': {'name': 'Công ty TNHH Minh Phát'},
-            'pickupAddress': 'Kho Hòa Khánh, Đà Nẵng',
-            'deliveryAddress': 'KCN Dung Quất, Quảng Ngãi',
-            'totalWeightKg': 18500.0,
-            'totalVolumeCbm': 42.0,
-            'freightAmountVnd': 2850000.0,
-            'pickupContactName': 'Anh Tuấn',
-            'pickupContactPhone': '0905123456',
-          },
-        ]),
+        jsonEncode({
+          'items': [
+            {
+              'id': '0a000000-0000-0000-0000-000000000009',
+              'orderCode': 'ORD-TEST-001',
+              'status': 3,
+              'customer': {'name': 'Công ty TNHH Minh Phát'},
+              'pickupAddress': 'Kho Hòa Khánh, Đà Nẵng',
+              'deliveryAddress': 'KCN Dung Quất, Quảng Ngãi',
+              'totalWeightKg': 18500.0,
+              'totalVolumeCbm': 42.0,
+              'freightAmountVnd': 2850000.0,
+              'pickupContactName': 'Anh Tuấn',
+              'pickupContactPhone': '0905123456',
+            },
+          ],
+          'totalCount': 1,
+        }),
         200,
         headers: {'content-type': 'application/json'},
       );
@@ -80,7 +83,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     SharedPreferences.setMockInitialValues({
-      'vdbus_driver_token': 'test-token',
+      'vdbus_driver_token': testJwt,
     });
 
     ApiService.client = MockClient((request) async {

@@ -371,15 +371,17 @@ public class AdminController : ControllerBase
 
     // ======================= Multi-tenant =======================
 
-    /// <summary>Danh sach tat ca tenant tren he thong (chi Admin).</summary>
+    /// <summary>Thông tin công ty (tenant) thuộc phiên đăng nhập hiện tại (chống rò rỉ đa thuê bao).</summary>
     [HttpGet("tenants")]
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<IReadOnlyList<object>>> GetTenants(CancellationToken ct)
     {
-        var tenants = await _context.Tenants
-            .AsNoTracking()
-            .OrderBy(t => t.Name)
-            .ToListAsync(ct);
+        var tenantService = HttpContext.RequestServices.GetRequiredService<ICurrentTenantService>();
+        var query = _context.Tenants.AsNoTracking();
+        if (tenantService.TenantId.HasValue)
+            query = query.Where(t => t.Id == tenantService.TenantId.Value);
+
+        var tenants = await query.OrderBy(t => t.Name).ToListAsync(ct);
         return Ok(tenants.Select(t => new
         {
             t.Id,
@@ -396,8 +398,12 @@ public class AdminController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<IReadOnlyList<object>>> GetTenantUsage(CancellationToken ct)
     {
-        var metering = await _context.TenantMeteringRecords
-            .AsNoTracking()
+        var tenantService = HttpContext.RequestServices.GetRequiredService<ICurrentTenantService>();
+        var query = _context.TenantMeteringRecords.AsNoTracking();
+        if (tenantService.TenantId.HasValue)
+            query = query.Where(m => m.TenantId == tenantService.TenantId.Value);
+
+        var metering = await query
             .OrderByDescending(m => m.MeteredAtUtc)
             .Take(500)
             .ToListAsync(ct);

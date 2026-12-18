@@ -15,6 +15,9 @@ public class TelemetryRecord : BaseEntity, ITenantEntity
     public double Longitude { get; set; }
     public double SpeedKmh { get; set; }
     public double HeadingDegrees { get; set; }
+    public double? AccuracyMeters { get; set; }
+    public int? BatteryPercent { get; set; }
+    public string? NetworkStatus { get; set; }
     public double? TemperatureCelsius { get; set; } // Giám sát chuỗi lạnh
     public double? HumidityPercentage { get; set; }
     public double? FuelLevelPercentage { get; set; } // Giám sát mức nhiên liệu

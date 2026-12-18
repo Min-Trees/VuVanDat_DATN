@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SubscriptionsCopilotPage } from './SubscriptionsCopilotPage';
+import { ToastProvider } from '@vdbus/design-system';
 import { I18nProvider } from '../i18n/i18nContext';
 
 const mockQuery = vi.fn();
@@ -64,9 +65,11 @@ describe('SubscriptionsCopilotPage', () => {
 
   it('renders page header, tabs and sample question chips', async () => {
     render(
-      <I18nProvider>
-        <SubscriptionsCopilotPage />
-      </I18nProvider>
+      <ToastProvider>
+        <I18nProvider>
+          <SubscriptionsCopilotPage />
+        </I18nProvider>
+      </ToastProvider>
     );
 
     expect(await screen.findByText('Gói Thuê Bao, Định Mức & AI Copilot')).toBeDefined();
@@ -79,9 +82,11 @@ describe('SubscriptionsCopilotPage', () => {
 
   it('sends a sample question and renders the copilot answer with sources', async () => {
     render(
-      <I18nProvider>
-        <SubscriptionsCopilotPage />
-      </I18nProvider>
+      <ToastProvider>
+        <I18nProvider>
+          <SubscriptionsCopilotPage />
+        </I18nProvider>
+      </ToastProvider>
     );
 
     const sampleBtn = screen.getByText(
@@ -99,9 +104,11 @@ describe('SubscriptionsCopilotPage', () => {
 
   it('switches to subscriptions tab and shows quota usage', async () => {
     render(
-      <I18nProvider>
-        <SubscriptionsCopilotPage />
-      </I18nProvider>
+      <ToastProvider>
+        <I18nProvider>
+          <SubscriptionsCopilotPage />
+        </I18nProvider>
+      </ToastProvider>
     );
 
     const subTab = screen.getByText('Gói hiện tại');

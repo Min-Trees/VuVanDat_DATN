@@ -92,21 +92,26 @@ export const dispatchService = {
 // ===========================================================================
 export interface RegulationRule {
   id: string;
-  code: string;
-  title: string;
-  description: string;
-  region: string;
+  provinceCode: string;
+  routeName: string;
   vehicleType: string;
-  maxWeightKg: number;
-  maxHeightCm: number;
-  maxLengthCm: number;
-  restrictStartTime: string | null;
-  restrictEndTime: string | null;
-  restrictDays: string | null;
-  effectiveFrom: string;
-  effectiveTo: string | null;
-  penaltyAmountVnd: number;
+  startTime: string | null;
+  endTime: string | null;
+  maxWeightTons: number | null;
+  estimatedFineVnd: number | null;
+  sourceReference: string;
+  legalNote: string;
   isActive: boolean;
+  version?: number;
+  // Legacy optional aliases
+  code?: string;
+  title?: string;
+  description?: string;
+  region?: string;
+  maxWeightKg?: number;
+  restrictStartTime?: string | null;
+  restrictEndTime?: string | null;
+  effectiveFrom?: string;
 }
 
 export const regulationsService = {
@@ -115,8 +120,36 @@ export const regulationsService = {
     return data;
   },
 
-  async createRule(rule: Partial<RegulationRule>): Promise<void> {
-    await apiClient.post('/regulations', rule);
+  async getPaged(params: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sort?: string;
+    provinceCode?: string;
+    isActive?: boolean;
+  }) {
+    const { data } = await apiClient.get('/regulations/paged', { params });
+    return data;
+  },
+
+  async createRule(rule: Partial<RegulationRule>): Promise<RegulationRule> {
+    const { data } = await apiClient.post<RegulationRule>('/regulations', rule);
+    return data;
+  },
+
+  async updateRule(id: string, rule: Partial<RegulationRule>, version?: number): Promise<RegulationRule> {
+    const { data } = await apiClient.put<RegulationRule>(`/regulations/${id}`, rule, {
+      headers: version ? { 'If-Match': String(version) } : undefined,
+    });
+    return data;
+  },
+
+  async softDelete(id: string): Promise<void> {
+    await apiClient.delete(`/regulations/${id}`);
+  },
+
+  async restore(id: string): Promise<void> {
+    await apiClient.post(`/regulations/${id}/restore`);
   },
 };
 
@@ -277,6 +310,14 @@ export const meteringService = {
     );
     return data;
   },
+
+  async requestUpgrade(planCode: string): Promise<{ success: boolean; planCode: string; message: string }> {
+    const { data } = await apiClient.post<{ success: boolean; planCode: string; message: string }>(
+      '/metering/plans/request-upgrade',
+      { planCode }
+    );
+    return data;
+  },
 };
 
 // ===========================================================================
@@ -377,12 +418,23 @@ export interface TripOrderDto {
   id: string;
   orderCode: string;
   customerId: string;
-  status: number;
+  customer?: { id: string; name: string };
+  status: number | string;
   requiredVehicleType: number;
   totalWeightKg: number;
   totalVolumeCbm: number;
+  freightAmountVnd?: number;
   pickupAddress: string;
   deliveryAddress: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  taxCode?: string;
+  phoneNumber?: string;
+  email?: string;
+  address?: string;
 }
 
 export interface TripVehicleDto {
@@ -448,15 +500,38 @@ export const tripsService = {
     return data;
   },
 
+  async getPaged(params: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sort?: string;
+    status?: string;
+    fromDate?: string;
+    toDate?: string;
+  }) {
+    const { data } = await apiClient.get('/trips/paged', { params });
+    return data;
+  },
+
   async advanceStatus(
     tripId: string,
     targetStatus = 8,
-    reason = 'Cập nhật tiến độ chuyến từ Web Admin'
+    reason = 'Cập nhật tiến độ chuyến từ Web Admin',
+    version?: number
   ): Promise<void> {
-    await apiClient.post(`/trips/${tripId}/advance-status`, {
-      targetStatus,
-      reason,
-    });
+    await apiClient.post(
+      `/trips/${tripId}/advance-status`,
+      { targetStatus, reason, version },
+      { headers: version ? { 'If-Match': String(version) } : undefined }
+    );
+  },
+
+  async softDelete(id: string): Promise<void> {
+    await apiClient.delete(`/trips/${id}`);
+  },
+
+  async restore(id: string): Promise<void> {
+    await apiClient.post(`/trips/${id}/restore`);
   },
 };
 
@@ -484,17 +559,57 @@ export const ordersService = {
     return data;
   },
 
+  async getPaged(params: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sort?: string;
+    status?: string;
+    customerId?: string;
+    fromDate?: string;
+    toDate?: string;
+    includeDeleted?: boolean;
+  }) {
+    const { data } = await apiClient.get('/orders/paged', { params });
+    return data;
+  },
+
   async getOrder(id: string): Promise<Order> {
     const { data } = await apiClient.get<Order>(`/orders/${id}`);
     return data;
   },
 
-  async createOrder(order: Partial<Order>): Promise<void> {
-    await apiClient.post('/orders', order);
+  async createOrder(order: any): Promise<any> {
+    const { data } = await apiClient.post('/orders', order);
+    return data;
   },
 
-  async transition(id: string, targetStatus: string): Promise<void> {
-    await apiClient.post(`/orders/${id}/transition`, { targetStatus });
+  async updateOrder(id: string, order: any, version?: number): Promise<any> {
+    const { data } = await apiClient.put(`/orders/${id}`, order, {
+      headers: version ? { 'If-Match': String(version) } : undefined,
+    });
+    return data;
+  },
+
+  async softDelete(id: string): Promise<void> {
+    await apiClient.delete(`/orders/${id}`);
+  },
+
+  async restore(id: string): Promise<void> {
+    await apiClient.post(`/orders/${id}/restore`);
+  },
+
+  async bulkDelete(ids: string[]): Promise<void> {
+    await apiClient.post('/orders/bulk-delete', { ids });
+  },
+
+  async importRows(rows: any[], dryRun = false): Promise<any> {
+    const { data } = await apiClient.post('/orders/import', rows, { params: { dryRun } });
+    return data;
+  },
+
+  async transition(id: string, targetStatus: string | number, reason?: string, version?: number): Promise<void> {
+    await apiClient.post(`/orders/${id}/transition`, { targetStatus, reason, version });
   },
 };
 
@@ -526,8 +641,44 @@ export const vehiclesService = {
     return data;
   },
 
-  async updateVehicle(id: string, vehicle: Partial<Vehicle>): Promise<void> {
-    await apiClient.put(`/vehicles/${id}`, vehicle);
+  async getPaged(params: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sort?: string;
+    status?: string;
+    type?: number;
+  }) {
+    const { data } = await apiClient.get('/vehicles/paged', { params });
+    return data;
+  },
+
+  async createVehicle(vehicle: any): Promise<any> {
+    const { data } = await apiClient.post('/vehicles', vehicle);
+    return data;
+  },
+
+  async updateVehicle(id: string, vehicle: any, version?: number): Promise<void> {
+    await apiClient.put(`/vehicles/${id}`, vehicle, {
+      headers: version ? { 'If-Match': String(version) } : undefined,
+    });
+  },
+
+  async softDelete(id: string): Promise<void> {
+    await apiClient.delete(`/vehicles/${id}`);
+  },
+
+  async restore(id: string): Promise<void> {
+    await apiClient.post(`/vehicles/${id}/restore`);
+  },
+
+  async bulkDelete(ids: string[]): Promise<void> {
+    await apiClient.post('/vehicles/bulk-delete', { ids });
+  },
+
+  async importRows(rows: any[], dryRun = false): Promise<any> {
+    const { data } = await apiClient.post('/vehicles/import', rows, { params: { dryRun } });
+    return data;
   },
 };
 
@@ -547,6 +698,116 @@ export const driversService = {
     const { data } = await apiClient.get<Driver[]>('/drivers', {
       params: status ? { status } : undefined,
     });
+    return data;
+  },
+
+  async getPaged(params: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sort?: string;
+    status?: string;
+    licenseClass?: string;
+  }) {
+    const { data } = await apiClient.get('/drivers/paged', { params });
+    return data;
+  },
+
+  async createDriver(driver: any): Promise<any> {
+    const { data } = await apiClient.post('/drivers', driver);
+    return data;
+  },
+
+  async updateDriver(id: string, driver: any, version?: number): Promise<any> {
+    const { data } = await apiClient.put(`/drivers/${id}`, driver, {
+      headers: version ? { 'If-Match': String(version) } : undefined,
+    });
+    return data;
+  },
+
+  async softDelete(id: string): Promise<void> {
+    await apiClient.delete(`/drivers/${id}`);
+  },
+
+  async restore(id: string): Promise<void> {
+    await apiClient.post(`/drivers/${id}/restore`);
+  },
+
+  async bulkDelete(ids: string[]): Promise<void> {
+    await apiClient.post('/drivers/bulk-delete', { ids });
+  },
+
+  async importRows(rows: any[], dryRun = false): Promise<any> {
+    const { data } = await apiClient.post('/drivers/import', rows, { params: { dryRun } });
+    return data;
+  },
+};
+
+export const customersService = {
+  async getCustomers(): Promise<any[]> {
+    const { data } = await apiClient.get('/customers');
+    return data;
+  },
+
+  async getPaged(params: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sort?: string;
+    isActive?: boolean;
+  }) {
+    const { data } = await apiClient.get('/customers/paged', { params });
+    return data;
+  },
+
+  async createCustomer(customer: any): Promise<any> {
+    const { data } = await apiClient.post('/customers', customer);
+    return data;
+  },
+
+  async updateCustomer(id: string, customer: any, version?: number): Promise<any> {
+    const { data } = await apiClient.put(`/customers/${id}`, customer, {
+      headers: version ? { 'If-Match': String(version) } : undefined,
+    });
+    return data;
+  },
+
+  async softDelete(id: string): Promise<void> {
+    await apiClient.delete(`/customers/${id}`);
+  },
+
+  async restore(id: string): Promise<void> {
+    await apiClient.post(`/customers/${id}/restore`);
+  },
+
+  async bulkDelete(ids: string[]): Promise<void> {
+    await apiClient.post('/customers/bulk-delete', { ids });
+  },
+
+  async importRows(rows: any[], dryRun = false): Promise<any> {
+    const { data } = await apiClient.post('/customers/import', rows, { params: { dryRun } });
+    return data;
+  },
+};
+
+export interface GlobalSearchResultGroup {
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  status: string;
+  tab: string;
+}
+
+export const searchService = {
+  async globalSearch(q: string): Promise<{
+    orders: GlobalSearchResultGroup[];
+    trips: GlobalSearchResultGroup[];
+    vehicles: GlobalSearchResultGroup[];
+    drivers: GlobalSearchResultGroup[];
+    customers: GlobalSearchResultGroup[];
+  }> {
+    const { data } = await apiClient.get('/search', { params: { q } });
     return data;
   },
 };
@@ -575,17 +836,47 @@ export const invoicesService = {
     return data;
   },
 
+  async getPaged(params: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sort?: string;
+    status?: string;
+    customerId?: string;
+    fromDate?: string;
+    toDate?: string;
+  }) {
+    const { data } = await apiClient.get('/invoices/paged', { params });
+    return data;
+  },
+
+  async createInvoice(invoice: any): Promise<any> {
+    const { data } = await apiClient.post('/invoices', invoice);
+    return data;
+  },
+
   async reconcileAndMarkPaid(invoiceId: string, request: {
     bankTransactionId?: string;
     paymentReference?: string;
     notes?: string;
     paidAmountVnd?: number;
     paidAtUtc?: string;
+    version?: number;
   }): Promise<void> {
-    await apiClient.post(`/invoices/${invoiceId}/reconcile`, {
-      paymentReference: request.paymentReference ?? request.bankTransactionId ?? '',
-      notes: request.notes ?? `Xác nhận thanh toán ${request.paidAmountVnd ?? ''}`,
-    });
+    await apiClient.post(
+      `/invoices/${invoiceId}/reconcile`,
+      {
+        paymentReference: request.paymentReference ?? request.bankTransactionId ?? '',
+        paidAmountVnd: request.paidAmountVnd,
+        notes: request.notes ?? `Xác nhận thanh toán ${request.paidAmountVnd ?? ''}`,
+        version: request.version,
+      },
+      { headers: request.version ? { 'If-Match': String(request.version) } : undefined }
+    );
+  },
+
+  async softDelete(id: string): Promise<void> {
+    await apiClient.delete(`/invoices/${id}`);
   },
 };
 

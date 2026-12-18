@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   IconChevronsUpDown,
   IconChevronUp,
@@ -12,6 +12,11 @@ import { Button } from '../Button/Button';
 import { Select } from '../Select/Select';
 import './DataTable.scss';
 
+export interface SortRule {
+  key: string;
+  direction: 'asc' | 'desc';
+}
+
 export interface Column<T> {
   key: string;
   header: string;
@@ -19,7 +24,8 @@ export interface Column<T> {
   width?: string | number;
   isNumeric?: boolean;
   sortable?: boolean;
-  /** Gia tri de xuat khi export CSV (mac dinh lay `record[column.key]`) */
+  defaultHidden?: boolean;
+  /** Gia tri de xuat khi export CSV/Excel (mac dinh lay `record[column.key]`) */
   csvValue?: (value: any, record: T, index: number) => string | number | null | undefined;
   render?: (value: any, record: T, index: number) => React.ReactNode;
 }
@@ -36,9 +42,12 @@ export interface DataTableProps<T> {
   sortColumn?: string;
   sortDirection?: 'asc' | 'desc';
   onSort?: (key: string) => void;
+  sortRules?: SortRule[];
+  onSortMulti?: (rules: SortRule[]) => void;
   selectedRowKeys?: string[];
   onSelectRow?: (key: string, selected: boolean) => void;
   onSelectAll?: (selected: boolean) => void;
+  bulkActions?: React.ReactNode;
   pagination?: {
     pageIndex: number;
     pageSize: number;
@@ -48,24 +57,23 @@ export interface DataTableProps<T> {
   };
   emptyText?: string;
   className?: string;
-  /** Ten file khi export CSV. Khi khong truyen, nut export se bi an. */
+  /** Ten file khi export CSV/Excel. */
   csvFileName?: string;
-  /** Nhan cua cot khi export CSV (mac dinh lay `column.header`) */
+  excelFileName?: string;
   csvHeaders?: string[];
+  exportAllData?: () => Promise<T[]>;
+  /** Key luu trang thai an/hien cot theo tung user + bang */
+  columnStorageKey?: string;
+  showColumnToggle?: boolean;
 }
 
 const PAGE_SIZE_OPTIONS = [
   { value: '10', label: '10 / trang' },
-  { value: '25', label: '25 / trang' },
+  { value: '20', label: '20 / trang' },
   { value: '50', label: '50 / trang' },
   { value: '100', label: '100 / trang' },
 ];
 
-/**
- * Escape mot truong CSV theo RFC 4180.
- * - Nhan doi double-quote bang cach nhan doi them mot dau nhay
- * - Bao dong bang double-quote neu chuoi chua dau phay, xuong dong hoac dau nhay
- */
 function escapeCsvValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
@@ -75,10 +83,14 @@ function escapeCsvValue(value: unknown): string {
   return str;
 }
 
-/**
- * Tao noi dung CSV (UTF-8 BOM) tu du lieu ban.
- * BOM giop Excel nhan dung dau tieng Viet.
- */
+function escapeHtml(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export function buildCsv<T>(
   data: T[],
   columns: Column<T>[],
@@ -96,13 +108,46 @@ export function buildCsv<T>(
   return `\ufeff${[headerRow, ...rows].map((r) => r.join(',')).join('\r\n')}`;
 }
 
-/** Trigger download file CSV tren trinh duyet */
 export function downloadCsv(csvContent: string, fileName: string): void {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = fileName.endsWith('.csv') ? fileName : `${fileName}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function downloadExcel<T>(
+  data: T[],
+  columns: Column<T>[],
+  fileName: string,
+  headers?: string[]
+): void {
+  const cols = headers ?? columns.map((c) => c.header);
+  const ths = cols.map((h) => `<th>${escapeHtml(h)}</th>`).join('');
+  const trs = data
+    .map((record, idx) => {
+      const tds = columns
+        .map((col) => {
+          const raw = col.csvValue
+            ? col.csvValue((record as any)[col.key], record, idx)
+            : (record as any)[col.key];
+          return `<td>${escapeHtml(raw)}</td>`;
+        })
+        .join('');
+      return `<tr>${tds}</tr>`;
+    })
+    .join('');
+
+  const html = `\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8" /></head><body><table border="1"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></body></html>`;
+  const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName.endsWith('.xls') ? fileName : `${fileName}.xls`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -121,15 +166,57 @@ export function DataTable<T>({
   sortColumn,
   sortDirection,
   onSort,
+  sortRules,
+  onSortMulti,
   selectedRowKeys,
   onSelectRow,
   onSelectAll,
+  bulkActions,
   pagination,
   emptyText = 'Không tìm thấy bản ghi nào',
   className = '',
   csvFileName,
+  excelFileName,
   csvHeaders,
+  exportAllData,
+  columnStorageKey,
+  showColumnToggle = false,
 }: DataTableProps<T>) {
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>(() => {
+    if (columnStorageKey && typeof window !== 'undefined') {
+      try {
+        const saved = window.localStorage.getItem(`vdbus_cols_${columnStorageKey}`);
+        if (saved) return JSON.parse(saved);
+      } catch {
+        // ignore storage error
+      }
+    }
+    return columns.filter((c) => c.defaultHidden).map((c) => c.key);
+  });
+  const [showColPicker, setShowColPicker] = useState(false);
+
+  useEffect(() => {
+    if (!columnStorageKey || typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(`vdbus_cols_${columnStorageKey}`, JSON.stringify(hiddenKeys));
+    } catch {
+      // ignore storage error
+    }
+  }, [columnStorageKey, hiddenKeys]);
+
+  const visibleColumns = useMemo(
+    () => columns.filter((c) => !hiddenKeys.includes(c.key)),
+    [columns, hiddenKeys]
+  );
+
+  const toggleColumn = (key: string) => {
+    setHiddenKeys((prev) => {
+      if (prev.includes(key)) return prev.filter((k) => k !== key);
+      if (visibleColumns.length <= 1) return prev;
+      return [...prev, key];
+    });
+  };
+
   const isAllSelected =
     data.length > 0 && selectedRowKeys && data.every((item) => selectedRowKeys.includes(rowKey(item)));
   const isIndeterminate =
@@ -137,9 +224,46 @@ export function DataTable<T>({
 
   const totalPages = pagination ? Math.ceil(pagination.totalItems / pagination.pageSize) : 1;
 
-  const handleExport = () => {
-    if (!csvFileName) return;
-    downloadCsv(buildCsv(data, columns, csvHeaders), csvFileName);
+  const handleExportCsv = async () => {
+    const targetName = csvFileName || excelFileName;
+    if (!targetName) return;
+    const rows = exportAllData ? await exportAllData() : data;
+    downloadCsv(buildCsv(rows, visibleColumns, csvHeaders), targetName);
+  };
+
+  const handleExportExcel = async () => {
+    const targetName = excelFileName || csvFileName;
+    if (!targetName) return;
+    const rows = exportAllData ? await exportAllData() : data;
+    downloadExcel(rows, visibleColumns, targetName, csvHeaders);
+  };
+
+  const handleHeaderClick = (e: React.MouseEvent, colKey: string) => {
+    if (onSortMulti) {
+      const currentRules = sortRules ?? [];
+      const idx = currentRules.findIndex((r) => r.key === colKey);
+      if (e.shiftKey) {
+        if (idx === -1) {
+          onSortMulti([...currentRules, { key: colKey, direction: 'asc' }]);
+        } else if (currentRules[idx].direction === 'asc') {
+          const next = [...currentRules];
+          next[idx] = { key: colKey, direction: 'desc' };
+          onSortMulti(next);
+        } else {
+          onSortMulti(currentRules.filter((r) => r.key !== colKey));
+        }
+      } else {
+        if (idx === -1) {
+          onSortMulti([{ key: colKey, direction: 'asc' }]);
+        } else if (currentRules[idx].direction === 'asc') {
+          onSortMulti([{ key: colKey, direction: 'desc' }]);
+        } else {
+          onSortMulti([]);
+        }
+      }
+      return;
+    }
+    onSort?.(colKey);
   };
 
   const from = pagination
@@ -149,8 +273,56 @@ export function DataTable<T>({
     ? Math.min(pagination.pageIndex * pagination.pageSize, pagination.totalItems)
     : data.length;
 
+  const showToolbar = Boolean(
+    (selectedRowKeys && selectedRowKeys.length > 0 && bulkActions) ||
+    showColumnToggle ||
+    columnStorageKey ||
+    excelFileName
+  );
+
   return (
     <div className={['vdbus-datatable-wrapper', `vdbus-datatable--${density}`, className].filter(Boolean).join(' ')}>
+      {showToolbar && (
+        <div className="vdbus-datatable__toolbar">
+          <div>
+            {selectedRowKeys && selectedRowKeys.length > 0 && (
+              <div className="vdbus-datatable__bulk-info">
+                <span>Đã chọn {selectedRowKeys.length} bản ghi</span>
+                {bulkActions}
+              </div>
+            )}
+          </div>
+          <div className="vdbus-datatable__col-picker">
+            {excelFileName && (
+              <Button variant="ghost" size="sm" onClick={handleExportExcel} disabled={data.length === 0}>
+                <IconDownload size={14} /> Xuất Excel
+              </Button>
+            )}
+            {(showColumnToggle || columnStorageKey) && (
+              <>
+                <Button variant="outline" size="sm" onClick={() => setShowColPicker((p) => !p)}>
+                  Cột hiển thị ({visibleColumns.length}/{columns.length})
+                </Button>
+                {showColPicker && (
+                  <div className="vdbus-datatable__col-popover">
+                    {columns.map((c) => (
+                      <label key={c.key} className="vdbus-datatable__col-item">
+                        <input
+                          type="checkbox"
+                          checked={!hiddenKeys.includes(c.key)}
+                          onChange={() => toggleColumn(c.key)}
+                        />
+                        <span>{c.header}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="vdbus-datatable-scroll">
         <table className="vdbus-datatable">
           <thead>
@@ -168,13 +340,17 @@ export function DataTable<T>({
                   />
                 </th>
               )}
-              {columns.map((col) => {
+              {visibleColumns.map((col) => {
                 const alignClass = col.align
                   ? `vdbus-datatable--align-${col.align}`
                   : col.isNumeric
                     ? 'vdbus-datatable--align-right'
                     : 'vdbus-datatable--align-left';
-                const isSorted = sortColumn === col.key;
+                const ruleIdx = sortRules ? sortRules.findIndex((r) => r.key === col.key) : -1;
+                const activeRule = ruleIdx >= 0 ? sortRules![ruleIdx] : null;
+                const isSorted = activeRule !== null || sortColumn === col.key;
+                const activeDir = activeRule ? activeRule.direction : sortDirection;
+
                 return (
                   <th
                     key={col.key}
@@ -182,10 +358,11 @@ export function DataTable<T>({
                       .filter(Boolean)
                       .join(' ')}
                     style={{ width: col.width }}
-                    onClick={() => col.sortable && onSort?.(col.key)}
+                    title={col.sortable ? 'Bấm để sắp xếp (Giữ Shift để sắp xếp nhiều cột)' : undefined}
+                    onClick={(e) => col.sortable && handleHeaderClick(e, col.key)}
                     aria-sort={
                       isSorted
-                        ? sortDirection === 'asc'
+                        ? activeDir === 'asc'
                           ? 'ascending'
                           : 'descending'
                         : col.sortable
@@ -198,9 +375,12 @@ export function DataTable<T>({
                       {col.sortable && (
                         <span className="vdbus-datatable__sort-icon" aria-hidden="true">
                           {isSorted ? (
-                            sortDirection === 'asc' ? <IconChevronUp size={13} /> : <IconChevronDown size={13} />
+                            activeDir === 'asc' ? <IconChevronUp size={13} /> : <IconChevronDown size={13} />
                           ) : (
                             <IconChevronsUpDown size={13} />
+                          )}
+                          {sortRules && sortRules.length > 1 && ruleIdx >= 0 && (
+                            <span className="vdbus-datatable__sort-order">{ruleIdx + 1}</span>
                           )}
                         </span>
                       )}
@@ -219,7 +399,7 @@ export function DataTable<T>({
                       <div className="vdbus-skeleton vdbus-skeleton--checkbox" />
                     </td>
                   )}
-                  {columns.map((c) => (
+                  {visibleColumns.map((c) => (
                     <td key={`skel-c-${c.key}`} className="vdbus-datatable__td">
                       <div className="vdbus-skeleton vdbus-skeleton--cell" />
                     </td>
@@ -228,7 +408,7 @@ export function DataTable<T>({
               ))
             ) : isError ? (
               <tr>
-                <td colSpan={columns.length + (onSelectRow ? 1 : 0)} className="vdbus-datatable__state-cell">
+                <td colSpan={visibleColumns.length + (onSelectRow ? 1 : 0)} className="vdbus-datatable__state-cell">
                   <div className="vdbus-datatable__error">
                     <p>{errorMessage}</p>
                     {onRetry && (
@@ -241,7 +421,7 @@ export function DataTable<T>({
               </tr>
             ) : data.length === 0 ? (
               <tr>
-                <td colSpan={columns.length + (onSelectRow ? 1 : 0)} className="vdbus-datatable__state-cell">
+                <td colSpan={visibleColumns.length + (onSelectRow ? 1 : 0)} className="vdbus-datatable__state-cell">
                   <div className="vdbus-datatable__empty">{emptyText}</div>
                 </td>
               </tr>
@@ -261,7 +441,7 @@ export function DataTable<T>({
                         />
                       </td>
                     )}
-                    {columns.map((col) => {
+                    {visibleColumns.map((col) => {
                       const val = (item as any)[col.key];
                       const alignClass = col.align
                         ? `vdbus-datatable--align-${col.align}`
@@ -291,12 +471,12 @@ export function DataTable<T>({
         <div className="vdbus-datatable__pagination">
           <div className="vdbus-datatable__pagination-info">
             Hiển thị {from} - {to} trong tổng số{' '}
-            <strong className="tabular-nums">{pagination.totalItems}</strong> bản ghi
+            <strong className="tabular-nums">{pagination.totalItems.toLocaleString('vi-VN')}</strong> bản ghi
           </div>
 
           <div className="vdbus-datatable__pagination-actions">
             {csvFileName && (
-              <Button variant="ghost" size="sm" onClick={handleExport} disabled={data.length === 0}>
+              <Button variant="ghost" size="sm" onClick={handleExportCsv} disabled={data.length === 0}>
                 <IconDownload size={14} /> Xuất CSV
               </Button>
             )}

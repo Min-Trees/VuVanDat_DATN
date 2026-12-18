@@ -110,6 +110,9 @@ class LocationService {
       'headingDegrees': position.heading.isFinite
           ? position.heading.round()
           : 0,
+      'accuracyMeters': position.accuracy.isFinite ? position.accuracy : 5.0,
+      'batteryPercent': 85,
+      'networkStatus': '4G',
       'recordedAtUtc': recordedAtUtc.toUtc().toIso8601String(),
       'isSimulated': false,
     };

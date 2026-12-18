@@ -60,29 +60,43 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
   const polylinesLayerRef = useRef<L.LayerGroup | null>(null);
   const circlesLayerRef = useRef<L.LayerGroup | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const [mapLayerMode, setMapLayerMode] = React.useState<'roadmap' | 'hybrid'>('roadmap');
 
-  // Danh sach tile server du phong: thu lan luot neu domain bi chan DNS o may khach.
+  // Nguon ban do Google Maps tieng Viet CDN nhanh, co fallback CARTO -> Esri -> OSM neu loi mang.
   const TILE_SOURCES = [
     {
-      url: 'https://tile.openstreetmap.de/tiles/osmde/{z}/{x}/{y}.png',
-      attribution: '&copy; OpenStreetMap contributors | VDBus TMS GIS',
+      url: 'https://mt{s}.google.com/vt/lyrs=m&hl=vi&gl=VN&x={x}&y={y}&z={z}',
+      subdomains: ['0', '1', '2', '3'],
+      attribution: 'Google Maps | VDBus TMS',
+      maxZoom: 20,
+    },
+    {
+      url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+      subdomains: ['a', 'b', 'c', 'd'],
+      attribution: '&copy; OpenStreetMap contributors &copy; CARTO | VDBus TMS',
       maxZoom: 19,
     },
     {
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-      attribution: 'Tiles &copy; Esri | VDBus TMS GIS',
+      subdomains: [] as string[],
+      attribution: 'Tiles &copy; Esri | VDBus TMS',
       maxZoom: 18,
-    },
-    {
-      url: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO | VDBus TMS GIS',
-      maxZoom: 19,
     },
   ];
 
-  // 1. Initialize Map instance
+  const SATELLITE_SOURCE = {
+    url: 'https://mt{s}.google.com/vt/lyrs=y&hl=vi&gl=VN&x={x}&y={y}&z={z}',
+    subdomains: ['0', '1', '2', '3'],
+    attribution: 'Google Satellite | VDBus TMS',
+    maxZoom: 20,
+  };
+
+  // 1. Initialize Map instance + ResizeObserver chong loi trang khung ban do
   useEffect(() => {
     if (!mapContainerRef.current) return;
+
+    let resizeObserver: ResizeObserver | null = null;
+    let initTimer: ReturnType<typeof setTimeout> | null = null;
 
     if (!mapInstanceRef.current) {
       const map = L.map(mapContainerRef.current, {
@@ -91,7 +105,7 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
         zoomControl: true,
       });
 
-      // Tile layer voi auto-fallback: neu tile loi (DNS chan / API key), chuyen server ke tiep.
+      // Tile layer voi auto-fallback: neu tile loi, chuyen sang server du phong ke tiep.
       let sourceIndex = 0;
       const addTileLayer = () => {
         if (tileLayerRef.current) {
@@ -101,12 +115,12 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
         const src = TILE_SOURCES[sourceIndex];
         const layer = L.tileLayer(src.url, {
           maxZoom: src.maxZoom,
+          subdomains: src.subdomains,
           attribution: src.attribution,
         });
         let errorCount = 0;
         layer.on('tileerror', () => {
           errorCount += 1;
-          // 3 tile loi lien tiep => nghi ngon nguon hong, chuyen sang fallback
           if (errorCount >= 3 && sourceIndex < TILE_SOURCES.length - 1) {
             sourceIndex += 1;
             addTileLayer();
@@ -122,15 +136,56 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
       circlesLayerRef.current = L.layerGroup().addTo(map);
 
       mapInstanceRef.current = map;
+
+      initTimer = setTimeout(() => map.invalidateSize(), 150);
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => map.invalidateSize());
+        resizeObserver.observe(mapContainerRef.current);
+      }
     }
 
     return () => {
+      if (initTimer) clearTimeout(initTimer);
+      if (resizeObserver) resizeObserver.disconnect();
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
     };
   }, []);
+
+  // 1b. Chuyen giua lop Google Duong pho & Google Ve tinh
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+    const src = mapLayerMode === 'hybrid' ? SATELLITE_SOURCE : TILE_SOURCES[0];
+    const layer = L.tileLayer(src.url, {
+      maxZoom: src.maxZoom,
+      subdomains: src.subdomains,
+      attribution: src.attribution,
+    });
+    let fallbackIndex = 1;
+    let errorCount = 0;
+    layer.on('tileerror', () => {
+      errorCount += 1;
+      if (errorCount >= 4 && fallbackIndex < TILE_SOURCES.length) {
+        const fb = TILE_SOURCES[fallbackIndex++];
+        if (tileLayerRef.current) map.removeLayer(tileLayerRef.current);
+        const fbLayer = L.tileLayer(fb.url, {
+          maxZoom: fb.maxZoom,
+          subdomains: fb.subdomains,
+          attribution: fb.attribution,
+        }).addTo(map);
+        tileLayerRef.current = fbLayer;
+      }
+    });
+    layer.addTo(map);
+    tileLayerRef.current = layer;
+  }, [mapLayerMode]);
 
   // 2. Pan / Recenter when center prop changes
   useEffect(() => {
@@ -275,7 +330,6 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
 
   return (
     <div
-      ref={mapContainerRef}
       className={['vdbus-map-container', className].filter(Boolean).join(' ')}
       style={{
         width: '100%',
@@ -285,6 +339,59 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
         position: 'relative',
         zIndex: 1,
       }}
-    />
+    >
+      <div
+        ref={mapContainerRef}
+        style={{ width: '100%', height: '100%' }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          left: 10,
+          bottom: 10,
+          zIndex: 450,
+          display: 'flex',
+          gap: '4px',
+          background: 'var(--vdbus-color-bg-surface)',
+          border: 'var(--vdbus-border-width) solid var(--vdbus-color-border-subtle)',
+          borderRadius: 'var(--vdbus-radius-sm)',
+          padding: '2px',
+          boxShadow: 'var(--vdbus-shadow-sm)',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setMapLayerMode('roadmap')}
+          style={{
+            border: 'none',
+            borderRadius: 'var(--vdbus-radius-sm)',
+            padding: '3px 8px',
+            fontSize: '11px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            background: mapLayerMode === 'roadmap' ? 'var(--vdbus-color-primary)' : 'transparent',
+            color: mapLayerMode === 'roadmap' ? 'var(--vdbus-color-text-inverse)' : 'var(--vdbus-color-text-primary)',
+          }}
+        >
+          Google Đường phố
+        </button>
+        <button
+          type="button"
+          onClick={() => setMapLayerMode('hybrid')}
+          style={{
+            border: 'none',
+            borderRadius: 'var(--vdbus-radius-sm)',
+            padding: '3px 8px',
+            fontSize: '11px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            background: mapLayerMode === 'hybrid' ? 'var(--vdbus-color-primary)' : 'transparent',
+            color: mapLayerMode === 'hybrid' ? 'var(--vdbus-color-text-inverse)' : 'var(--vdbus-color-text-primary)',
+          }}
+        >
+          Vệ tinh
+        </button>
+      </div>
+    </div>
   );
 };

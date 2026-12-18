@@ -147,6 +147,15 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<DataScopeAssignment> DataScopeAssignments => Set<DataScopeAssignment>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
+    // TransOps Step 4
+    public DbSet<CustomerLocation> CustomerLocations => Set<CustomerLocation>();
+    public DbSet<TransportRoute> TransportRoutes => Set<TransportRoute>();
+    public DbSet<TariffTier> TariffTiers => Set<TariffTier>();
+    public DbSet<TripExpense> TripExpenses => Set<TripExpense>();
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+    public DbSet<RolePermissionEntry> RolePermissionEntries => Set<RolePermissionEntry>();
+    public DbSet<DriverChatMessage> DriverChatMessages => Set<DriverChatMessage>();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         optionsBuilder.AddInterceptors(new AuditLogInterceptor(_currentTenantService));
@@ -173,7 +182,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(u => u.Email).IsRequired().HasMaxLength(150);
             b.Property(u => u.FullName).IsRequired().HasMaxLength(150);
             b.HasIndex(u => new { u.TenantId, u.Email }).IsUnique();
-            b.HasQueryFilter(u => !_currentTenantService.TenantId.HasValue || u.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(u => (!_currentTenantService.TenantId.HasValue || u.TenantId == _currentTenantService.TenantId.Value) && !u.IsDeleted);
         });
 
         // RegulationRule Configuration
@@ -184,7 +193,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(r => r.RouteName).IsRequired().HasMaxLength(200);
             b.Property(r => r.MaxWeightTons).HasPrecision(18, 2);
             b.Property(r => r.EstimatedFineVnd).HasPrecision(18, 2);
-            b.HasQueryFilter(r => !_currentTenantService.TenantId.HasValue || r.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(r => (!_currentTenantService.TenantId.HasValue || r.TenantId == _currentTenantService.TenantId.Value) && !r.IsDeleted);
         });
 
         // AuditLog Configuration (Immutable)
@@ -205,7 +214,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(c => c.Code).IsRequired().HasMaxLength(50);
             b.Property(c => c.CreditLimitVnd).HasPrecision(18, 2);
             b.HasIndex(c => new { c.TenantId, c.Code }).IsUnique();
-            b.HasQueryFilter(c => !_currentTenantService.TenantId.HasValue || c.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(c => (!_currentTenantService.TenantId.HasValue || c.TenantId == _currentTenantService.TenantId.Value) && !c.IsDeleted);
         });
 
         // Vehicle Configuration
@@ -218,7 +227,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(v => v.CargoVolumeCbm).HasPrecision(18, 2);
             b.Property(v => v.FuelConsumptionLitrePer100Km).HasPrecision(18, 2);
             b.HasIndex(v => new { v.TenantId, v.LicensePlate }).IsUnique();
-            b.HasQueryFilter(v => !_currentTenantService.TenantId.HasValue || v.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(v => (!_currentTenantService.TenantId.HasValue || v.TenantId == _currentTenantService.TenantId.Value) && !v.IsDeleted);
         });
 
         // Driver Configuration
@@ -229,7 +238,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(d => d.PhoneNumber).IsRequired().HasMaxLength(20);
             b.Property(d => d.LicenseNumber).IsRequired().HasMaxLength(50);
             b.HasIndex(d => new { d.TenantId, d.PhoneNumber });
-            b.HasQueryFilter(d => !_currentTenantService.TenantId.HasValue || d.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(d => (!_currentTenantService.TenantId.HasValue || d.TenantId == _currentTenantService.TenantId.Value) && !d.IsDeleted);
         });
 
         // Order Configuration
@@ -245,7 +254,10 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(o => o.TrackingToken).IsRequired().HasMaxLength(100);
             b.HasIndex(o => new { o.TenantId, o.OrderCode }).IsUnique();
             b.HasIndex(o => o.TrackingToken).IsUnique();
-            b.HasQueryFilter(o => !_currentTenantService.TenantId.HasValue || o.TenantId == _currentTenantService.TenantId.Value);
+            b.HasIndex(o => new { o.TenantId, o.Status });
+            b.HasIndex(o => new { o.TenantId, o.CreatedAtUtc });
+            b.HasIndex(o => new { o.TenantId, o.CustomerId });
+            b.HasQueryFilter(o => (!_currentTenantService.TenantId.HasValue || o.TenantId == _currentTenantService.TenantId.Value) && !o.IsDeleted);
 
             b.HasOne(o => o.Customer)
                 .WithMany(c => c.Orders)
@@ -266,7 +278,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(i => i.Quantity).HasPrecision(18, 2);
             b.Property(i => i.WeightKg).HasPrecision(18, 2);
             b.Property(i => i.VolumeCbm).HasPrecision(18, 2);
-            b.HasQueryFilter(i => !_currentTenantService.TenantId.HasValue || i.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(i => (!_currentTenantService.TenantId.HasValue || i.TenantId == _currentTenantService.TenantId.Value) && !i.IsDeleted);
 
             b.HasOne(i => i.Order)
                 .WithMany(o => o.Items)
@@ -283,7 +295,10 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(t => t.EstimatedFuelLitre).HasPrecision(18, 2);
             b.Property(t => t.TotalTollAmountVnd).HasPrecision(18, 2);
             b.HasIndex(t => new { t.TenantId, t.TripCode }).IsUnique();
-            b.HasQueryFilter(t => !_currentTenantService.TenantId.HasValue || t.TenantId == _currentTenantService.TenantId.Value);
+            b.HasIndex(t => new { t.TenantId, t.Status });
+            b.HasIndex(t => new { t.TenantId, t.DriverId });
+            b.HasIndex(t => new { t.TenantId, t.VehicleId });
+            b.HasQueryFilter(t => (!_currentTenantService.TenantId.HasValue || t.TenantId == _currentTenantService.TenantId.Value) && !t.IsDeleted);
 
             b.HasOne(t => t.Vehicle)
                 .WithMany(v => v.Trips)
@@ -301,7 +316,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         {
             b.HasKey(s => s.Id);
             b.Property(s => s.Address).IsRequired().HasMaxLength(300);
-            b.HasQueryFilter(s => !_currentTenantService.TenantId.HasValue || s.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(s => (!_currentTenantService.TenantId.HasValue || s.TenantId == _currentTenantService.TenantId.Value) && !s.IsDeleted);
 
             b.HasOne(s => s.Trip)
                 .WithMany(t => t.Stops)
@@ -316,7 +331,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(p => p.RecipientName).IsRequired().HasMaxLength(150);
             b.Property(p => p.HashSha256).IsRequired().HasMaxLength(100);
             b.HasIndex(p => new { p.TenantId, p.OrderId }).IsUnique();
-            b.HasQueryFilter(p => !_currentTenantService.TenantId.HasValue || p.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(p => (!_currentTenantService.TenantId.HasValue || p.TenantId == _currentTenantService.TenantId.Value) && !p.IsDeleted);
 
             b.HasOne(p => p.Order)
                 .WithOne(o => o.PodRecord)
@@ -334,7 +349,8 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(inv => inv.TaxAmountVnd).HasPrecision(18, 2);
             b.Property(inv => inv.TotalAmountVnd).HasPrecision(18, 2);
             b.HasIndex(inv => new { inv.TenantId, inv.InvoiceCode }).IsUnique();
-            b.HasQueryFilter(inv => !_currentTenantService.TenantId.HasValue || inv.TenantId == _currentTenantService.TenantId.Value);
+            b.HasIndex(inv => new { inv.TenantId, inv.Status, inv.IssuedDateUtc });
+            b.HasQueryFilter(inv => (!_currentTenantService.TenantId.HasValue || inv.TenantId == _currentTenantService.TenantId.Value) && !inv.IsDeleted);
 
             b.HasOne(inv => inv.Customer)
                 .WithMany(c => c.Invoices)
@@ -348,14 +364,14 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.HasKey(d => d.Id);
             b.Property(d => d.SerialNumber).IsRequired().HasMaxLength(100);
             b.HasIndex(d => new { d.TenantId, d.SerialNumber }).IsUnique();
-            b.HasQueryFilter(d => !_currentTenantService.TenantId.HasValue || d.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(d => (!_currentTenantService.TenantId.HasValue || d.TenantId == _currentTenantService.TenantId.Value) && !d.IsDeleted);
         });
 
         modelBuilder.Entity<TelemetryRecord>(b =>
         {
             b.HasKey(t => t.Id);
             b.HasIndex(t => new { t.TenantId, t.VehicleId, t.RecordedAtUtc });
-            b.HasQueryFilter(t => !_currentTenantService.TenantId.HasValue || t.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(t => (!_currentTenantService.TenantId.HasValue || t.TenantId == _currentTenantService.TenantId.Value) && !t.IsDeleted);
         });
 
         modelBuilder.Entity<Geofence>(b =>
@@ -364,7 +380,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(g => g.Name).IsRequired().HasMaxLength(200);
             b.Property(g => g.DetentionRatePerHourVnd).HasPrecision(18, 2);
             b.HasIndex(g => new { g.TenantId, g.Name });
-            b.HasQueryFilter(g => !_currentTenantService.TenantId.HasValue || g.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(g => (!_currentTenantService.TenantId.HasValue || g.TenantId == _currentTenantService.TenantId.Value) && !g.IsDeleted);
         });
 
         modelBuilder.Entity<DetentionRecord>(b =>
@@ -372,7 +388,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.HasKey(dr => dr.Id);
             b.Property(dr => dr.DetentionFeeVnd).HasPrecision(18, 2);
             b.HasIndex(dr => new { dr.TenantId, dr.GeofenceId, dr.VehicleId });
-            b.HasQueryFilter(dr => !_currentTenantService.TenantId.HasValue || dr.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(dr => (!_currentTenantService.TenantId.HasValue || dr.TenantId == _currentTenantService.TenantId.Value) && !dr.IsDeleted);
         });
 
         modelBuilder.Entity<TollTransaction>(b =>
@@ -382,7 +398,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(tt => tt.StationName).IsRequired().HasMaxLength(200);
             b.Property(tt => tt.AmountVnd).HasPrecision(18, 2);
             b.HasIndex(tt => new { tt.TenantId, tt.TransactionCode }).IsUnique();
-            b.HasQueryFilter(tt => !_currentTenantService.TenantId.HasValue || tt.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(tt => (!_currentTenantService.TenantId.HasValue || tt.TenantId == _currentTenantService.TenantId.Value) && !tt.IsDeleted);
         });
 
         modelBuilder.Entity<RouteStopPlan>(b =>
@@ -391,7 +407,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(rsp => rsp.DistanceKmFromPrevious).HasPrecision(18, 2);
             b.Property(rsp => rsp.EstimatedFuelLitre).HasPrecision(18, 2);
             b.HasIndex(rsp => new { rsp.TenantId, rsp.TripId, rsp.SequenceOrder });
-            b.HasQueryFilter(rsp => !_currentTenantService.TenantId.HasValue || rsp.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(rsp => (!_currentTenantService.TenantId.HasValue || rsp.TenantId == _currentTenantService.TenantId.Value) && !rsp.IsDeleted);
         });
 
         modelBuilder.Entity<AxleLoadCalculation>(b =>
@@ -404,7 +420,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(alc => alc.RearAxleLimitKg).HasPrecision(18, 2);
             b.Property(alc => alc.MarginOfErrorPercentage).HasPrecision(5, 2);
             b.HasIndex(alc => new { alc.TenantId, alc.VehicleId });
-            b.HasQueryFilter(alc => !_currentTenantService.TenantId.HasValue || alc.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(alc => (!_currentTenantService.TenantId.HasValue || alc.TenantId == _currentTenantService.TenantId.Value) && !alc.IsDeleted);
         });
 
         // Phase 3 Entity Configurations with Tenant Isolation
@@ -417,7 +433,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(fr => fr.TotalAmountVnd).HasPrecision(18, 2);
             b.Property(fr => fr.StationName).HasMaxLength(200);
             b.HasIndex(fr => new { fr.TenantId, fr.VehicleId, fr.PurchasedAtUtc });
-            b.HasQueryFilter(fr => !_currentTenantService.TenantId.HasValue || fr.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(fr => (!_currentTenantService.TenantId.HasValue || fr.TenantId == _currentTenantService.TenantId.Value) && !fr.IsDeleted);
         });
 
         modelBuilder.Entity<MaintenanceOrder>(b =>
@@ -428,7 +444,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(mo => mo.TotalCostVnd).HasPrecision(18, 2);
             b.Property(mo => mo.GarageName).HasMaxLength(200);
             b.HasIndex(mo => new { mo.TenantId, mo.OrderCode }).IsUnique();
-            b.HasQueryFilter(mo => !_currentTenantService.TenantId.HasValue || mo.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(mo => (!_currentTenantService.TenantId.HasValue || mo.TenantId == _currentTenantService.TenantId.Value) && !mo.IsDeleted);
         });
 
         modelBuilder.Entity<VehicleDocument>(b =>
@@ -437,7 +453,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(vd => vd.DocumentNumber).IsRequired().HasMaxLength(100);
             b.Property(vd => vd.Issuer).HasMaxLength(200);
             b.HasIndex(vd => new { vd.TenantId, vd.VehicleId, vd.DocumentType });
-            b.HasQueryFilter(vd => !_currentTenantService.TenantId.HasValue || vd.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(vd => (!_currentTenantService.TenantId.HasValue || vd.TenantId == _currentTenantService.TenantId.Value) && !vd.IsDeleted);
         });
 
         modelBuilder.Entity<SubscriptionPlan>(b =>
@@ -452,7 +468,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.HasKey(tmr => tmr.Id);
             b.Property(tmr => tmr.StorageUsedMb).HasPrecision(18, 2);
             b.HasIndex(tmr => new { tmr.TenantId, tmr.MeteredAtUtc });
-            b.HasQueryFilter(tmr => !_currentTenantService.TenantId.HasValue || tmr.TenantId == _currentTenantService.TenantId.Value);
+            b.HasQueryFilter(tmr => (!_currentTenantService.TenantId.HasValue || tmr.TenantId == _currentTenantService.TenantId.Value) && !tmr.IsDeleted);
         });
 
         // ================================================================
@@ -467,13 +483,27 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         ConfigurePartnerEntities(modelBuilder);
         ConfigureFinanceEntities(modelBuilder);
         ConfigureAdminEntities(modelBuilder);
+
+        // Configure BaseEntity concurrency & soft-delete defaults globally
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            if (typeof(BaseEntity).IsAssignableFrom(entityType.ClrType))
+            {
+                var versionProp = entityType.FindProperty(nameof(BaseEntity.Version));
+                if (versionProp != null)
+                {
+                    versionProp.IsConcurrencyToken = true;
+                    versionProp.SetDefaultValue(1);
+                }
+            }
+        }
     }
 
-    // Helper: tao query filter tu dong cho moi entity ITenantEntity
+    // Helper: tao query filter tu dong cho moi entity ITenantEntity (bao gom loc xoa mem)
     private void ApplyTenantFilter<TEntity>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> b)
-        where TEntity : class, ITenantEntity
+        where TEntity : BaseEntity, ITenantEntity
     {
-        b.HasQueryFilter(e => !_currentTenantService.TenantId.HasValue || e.TenantId == _currentTenantService.TenantId.Value);
+        b.HasQueryFilter(e => (!_currentTenantService.TenantId.HasValue || e.TenantId == _currentTenantService.TenantId.Value) && !e.IsDeleted);
     }
 
     private void ConfigureCommerceEntities(ModelBuilder modelBuilder)
@@ -1346,6 +1376,63 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         {
             b.HasKey(s => s.Id);
             b.HasIndex(s => new { s.TenantId, s.UserId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<CustomerLocation>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.CustomerId });
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TransportRoute>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.RouteCode }).IsUnique();
+            b.Property(x => x.StandardDistanceKm).HasPrecision(10, 2);
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TariffTier>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.TransportRouteId });
+            b.Property(x => x.MinWeightKg).HasPrecision(10, 2);
+            b.Property(x => x.MaxWeightKg).HasPrecision(10, 2);
+            b.Property(x => x.BaseRateVnd).HasPrecision(18, 2);
+            b.Property(x => x.PerKmRateVnd).HasPrecision(18, 2);
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<TripExpense>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.TripId });
+            b.Property(x => x.BudgetedAmountVnd).HasPrecision(18, 2);
+            b.Property(x => x.AmountVnd).HasPrecision(18, 2);
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<PaymentTransaction>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.InvoiceId });
+            b.Property(x => x.AmountVnd).HasPrecision(18, 2);
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<RolePermissionEntry>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.RoleName, x.ModuleCode }).IsUnique();
+            ApplyTenantFilter(b);
+        });
+
+        modelBuilder.Entity<DriverChatMessage>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.TripId, x.SentAtUtc });
             ApplyTenantFilter(b);
         });
     }

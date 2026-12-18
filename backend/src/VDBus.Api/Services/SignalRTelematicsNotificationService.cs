@@ -22,10 +22,10 @@ public class SignalRTelematicsNotificationService : ITelematicsNotificationServi
         await _hubContext.Clients.Group($"tenant_{telemetry.TenantId}")
             .SendAsync("ReceiveTelemetryUpdate", telemetry, cancellationToken: ct);
 
-        // Gửi tới client đang theo dõi cụ thể phương tiện này
+        // Gửi tới client thuộc đúng Tenant đang theo dõi phương tiện này
         if (!string.IsNullOrWhiteSpace(telemetry.LicensePlate))
         {
-            await _hubContext.Clients.Group($"vehicle_{telemetry.LicensePlate.ToUpperInvariant()}")
+            await _hubContext.Clients.Group($"tenant_{telemetry.TenantId}_vehicle_{telemetry.LicensePlate.ToUpperInvariant()}")
                 .SendAsync("ReceiveVehicleTelemetry", telemetry, cancellationToken: ct);
         }
     }

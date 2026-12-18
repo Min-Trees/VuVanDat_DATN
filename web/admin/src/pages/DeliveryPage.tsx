@@ -31,6 +31,7 @@ import {
   type WarehouseTransaction,
 } from '../services/apiService.modules';
 import { useDataTable } from '../hooks/useDataTable';
+import { useAuth } from '../auth/AuthContext';
 import '../styles/Page.scss';
 
 const WAYBILL_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
@@ -59,12 +60,17 @@ const RETURN_STATUS: Record<number, { label: string; variant: 'neutral' | 'info'
   6: { label: 'Từ chối', variant: 'error' },
 };
 
-const INCIDENT_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
+const INCIDENT_STATUS: Record<string | number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
   1: { label: 'Mới ghi nhận', variant: 'error' },
-  2: { label: 'Đang xử lý', variant: 'warning' },
-  3: { label: 'Chờ bồi thường', variant: 'info' },
-  4: { label: 'Đã bồi thường', variant: 'success' },
+  Open: { label: 'Mới ghi nhận', variant: 'error' },
+  2: { label: 'Đang điều tra', variant: 'warning' },
+  Investigating: { label: 'Đang điều tra', variant: 'warning' },
+  3: { label: 'Đã giải quyết', variant: 'info' },
+  Resolved: { label: 'Đã giải quyết', variant: 'info' },
+  4: { label: 'Đã đóng', variant: 'success' },
+  Closed: { label: 'Đã đóng', variant: 'success' },
   5: { label: 'Từ chối', variant: 'neutral' },
+  Rejected: { label: 'Từ chối', variant: 'neutral' },
 };
 
 const COD_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
@@ -77,6 +83,7 @@ const COD_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 
 export const DeliveryPage: React.FC = () => {
   const { t, formatNumber, formatCurrencyVnd, formatDate } = useI18n();
   const { addToast } = useToast();
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('waybills');
 
   const [waybills, setWaybills] = useState<Waybill[]>([]);
@@ -215,9 +222,14 @@ export const DeliveryPage: React.FC = () => {
 
   const handleScanCode = async (codeValue: string) => {
     try {
+      const actorId = user?.id;
+      if (!actorId) {
+        addToast('Không xác định được tài khoản đang đăng nhập.', 'error');
+        return;
+      }
       await deliveryService.scanCode({
         codeValue,
-        scannedByUserId: '00000000-0000-0000-0000-000000000000',
+        scannedByUserId: actorId,
         scanLocation: 'Kho trung chuyển Hà Nội',
       });
       addToast(t('delivery.codeScanned'), 'success');

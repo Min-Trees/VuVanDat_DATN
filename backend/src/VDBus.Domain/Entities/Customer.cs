@@ -7,6 +7,8 @@ namespace VDBus.Domain.Entities;
 public class Customer : BaseEntity, ITenantEntity
 {
     public Guid TenantId { get; set; }
+    public Guid? BranchId { get; set; }
+    public Guid? SalesOwnerId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Code { get; set; } = string.Empty; // Mã khách hàng (KH-001)
     public string TaxCode { get; set; } = string.Empty; // Mã số thuế

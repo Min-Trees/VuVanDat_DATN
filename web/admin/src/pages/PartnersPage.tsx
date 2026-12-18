@@ -182,10 +182,15 @@ export const PartnersPage: React.FC = () => {
 
   const handleCreateSubcontract = async () => {
     try {
+      const targetPartner = partners[0];
+      if (!targetPartner) {
+        addToast('Chưa có đối tác vận tải để tạo hợp đồng thuê ngoài.', 'warning');
+        return;
+      }
       await partnersService.createSubcontract({
         subcontractCode: `SC-${Date.now().toString().slice(-6)}`,
-        partnerId: '00000000-0000-0000-0000-000000000000',
-        partnerName: 'Nhà vận chuyển',
+        partnerId: targetPartner.id,
+        partnerName: targetPartner.name,
         orderCode: 'ORD-001',
         status: 1,
         fromLocation: 'Hà Nội',
@@ -214,9 +219,14 @@ export const PartnersPage: React.FC = () => {
 
   const handleEvaluate = async () => {
     try {
+      const targetPartner = partners[0];
+      if (!targetPartner) {
+        addToast('Chưa có đối tác vận tải để đánh giá.', 'warning');
+        return;
+      }
       await partnersService.evaluatePartner({
-        partnerId: '00000000-0000-0000-0000-000000000000',
-        partnerName: 'Nhà vận chuyển',
+        partnerId: targetPartner.id,
+        partnerName: targetPartner.name,
         periodStartUtc: new Date(Date.now() - 30 * 86400000).toISOString(),
         periodEndUtc: new Date().toISOString(),
       });

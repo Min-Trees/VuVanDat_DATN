@@ -31,6 +31,11 @@ import {
   Package,
   Wallet,
   Users,
+  Edit,
+  Trash2,
+  Upload,
+  Eye,
+  RotateCcw,
 } from 'lucide-react';
 
 export interface IconProps extends React.SVGProps<SVGSVGElement> {
@@ -88,3 +93,8 @@ export const IconArrowLeft = createIcon(ArrowLeft, 'Quay lại trái');
 export const IconPackage = createIcon(Package, 'Kiện hàng');
 export const IconWallet = createIcon(Wallet, 'Ví tiền');
 export const IconUsers = createIcon(Users, 'Nhóm người dùng');
+export const IconEdit = createIcon(Edit, 'Chỉnh sửa');
+export const IconTrash = createIcon(Trash2, 'Xóa');
+export const IconUpload = createIcon(Upload, 'Tải lên');
+export const IconEye = createIcon(Eye, 'Xem chi tiết');
+export const IconRotateCcw = createIcon(RotateCcw, 'Khôi phục');

@@ -5,6 +5,7 @@ using System.Security.Authentication;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 
 namespace VDBus.Api.Middlewares;
 
@@ -52,6 +53,10 @@ public class ExceptionHandlingMiddleware
             case KeyNotFoundException:
                 statusCode = HttpStatusCode.NotFound;
                 message = exception.Message;
+                break;
+            case DbUpdateConcurrencyException:
+                statusCode = HttpStatusCode.Conflict;
+                message = "Dữ liệu đã được người khác cập nhật trước đó. Vui lòng tải lại để tiếp tục.";
                 break;
         }
 

@@ -7,8 +7,11 @@ namespace VDBus.Domain.Entities;
 public class MaintenanceOrder : BaseEntity, ITenantEntity
 {
     public Guid TenantId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid VehicleId { get; set; }
     public Vehicle? Vehicle { get; set; }
+    public string ApprovalStatus { get; set; } = "Approved";
+    public string VendorPhone { get; set; } = string.Empty;
 
     public string OrderCode { get; set; } = string.Empty; // e.g. BD-2026-001
     public MaintenanceType MaintenanceType { get; set; } = MaintenanceType.PeriodicCheck;

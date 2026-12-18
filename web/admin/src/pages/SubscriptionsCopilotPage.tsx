@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PageHeader, Button, Badge, Input, Banner, Tabs } from '@vdbus/design-system';
+import { PageHeader, Button, Badge, Input, Banner, Tabs, useToast } from '@vdbus/design-system';
 import { useI18n } from '../i18n/i18nContext';
 import {
   copilotService,
@@ -38,6 +38,8 @@ interface QuotaMeter {
 
 export const SubscriptionsCopilotPage: React.FC = () => {
   const { t, formatCurrencyVnd, formatNumber } = useI18n();
+  const { addToast } = useToast();
+  const [upgradingPlan, setUpgradingPlan] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'copilot' | 'subscriptions'>('copilot');
   const [inputQuestion, setInputQuestion] = useState('');
@@ -427,8 +429,27 @@ export const SubscriptionsCopilotPage: React.FC = () => {
                     </ul>
 
                     <div style={{ marginTop: 'var(--vdbus-space-4)' }}>
-                      <Button variant={isCurrent ? 'secondary' : 'primary'} size="sm" disabled={isCurrent}>
-                        {isCurrent ? t('subscriptions.currentPlan') : t('common.create')}
+                      <Button
+                        variant={isCurrent ? 'secondary' : 'primary'}
+                        size="sm"
+                        disabled={isCurrent || upgradingPlan === plan.tier}
+                        onClick={async () => {
+                          setUpgradingPlan(plan.tier);
+                          try {
+                            const res = await meteringService.requestUpgrade(plan.tier || plan.name);
+                            addToast(res.message, 'success');
+                          } catch (err: any) {
+                            addToast(err?.response?.data?.message || 'Chỉ Quản trị viên mới có thể yêu cầu nâng cấp gói.', 'error');
+                          } finally {
+                            setUpgradingPlan(null);
+                          }
+                        }}
+                      >
+                        {isCurrent
+                          ? t('subscriptions.currentPlan')
+                          : upgradingPlan === plan.tier
+                            ? 'Đang gửi yêu cầu...'
+                            : 'Chọn / Nâng cấp gói'}
                       </Button>
                     </div>
                   </div>

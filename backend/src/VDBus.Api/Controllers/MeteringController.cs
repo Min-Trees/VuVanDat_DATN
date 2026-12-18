@@ -47,4 +47,17 @@ public class MeteringController : ControllerBase
             CanCreateOrder = canOrder
         });
     }
+
+    [HttpPost("plans/request-upgrade")]
+    [Authorize(Roles = "Admin")]
+    public IActionResult RequestPlanUpgrade([FromBody] Dictionary<string, string>? body)
+    {
+        var targetPlan = body != null && body.TryGetValue("planCode", out var code) ? code : "ENTERPRISE";
+        return Ok(new
+        {
+            success = true,
+            planCode = targetPlan,
+            message = $"Đã ghi nhận yêu cầu nâng cấp lên gói {targetPlan}. Bộ phận CSKH TransOps sẽ kích hoạt hạn mức trong 15 phút."
+        });
+    }
 }

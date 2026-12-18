@@ -91,6 +91,11 @@ public class MaintenanceController : ControllerBase
     [Authorize(Roles = "Admin,Dispatcher,FleetManager")]
     public async Task<ActionResult<MaintenanceOrder>> CreateMaintenanceOrder([FromBody] CreateMaintenanceOrderRequest req, CancellationToken ct)
     {
+        if (req.VehicleId == Guid.Empty) return BadRequest(new { message = "Vui lòng chọn phương tiện." });
+        var vehExists = await _context.Vehicles.AnyAsync(v => v.Id == req.VehicleId, ct);
+        if (!vehExists) return BadRequest(new { message = "Phương tiện không tồn tại." });
+        if (req.TotalCostVnd < 0 || req.OdometerKm < 0) return BadRequest(new { message = "Chi phí và số km phải >= 0." });
+
         var tenantId = _currentTenantService.TenantId ?? Guid.Empty;
         var order = new MaintenanceOrder
         {
@@ -162,6 +167,10 @@ public class MaintenanceController : ControllerBase
     [Authorize(Roles = "Admin,Dispatcher,FleetManager")]
     public async Task<ActionResult<VehicleDocument>> CreateDocument([FromBody] CreateVehicleDocumentRequest req, CancellationToken ct)
     {
+        if (req.VehicleId == Guid.Empty) return BadRequest(new { message = "Vui lòng chọn phương tiện." });
+        if (string.IsNullOrWhiteSpace(req.DocumentNumber)) return BadRequest(new { message = "Số giấy tờ là bắt buộc." });
+        if (req.ExpiryDateUtc <= req.IssuedDateUtc) return BadRequest(new { message = "Ngày hết hạn phải sau ngày cấp." });
+
         var tenantId = _currentTenantService.TenantId ?? Guid.Empty;
         var doc = new VehicleDocument
         {

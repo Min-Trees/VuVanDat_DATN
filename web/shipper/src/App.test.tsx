@@ -33,8 +33,8 @@ describe('Web Shipper Tracking Portal', () => {
 
     render(<App />);
 
-    expect(await screen.findByText(/DH-20261207-8192/)).toBeDefined();
-    expect(screen.getByText('Đang giao hàng trên tuyến')).toBeDefined();
+    expect((await screen.findAllByText(/DH-20261207-8192/)).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Đang giao hàng trên tuyến').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Hành trình vận chuyển chi tiết')).toBeDefined();
     expect(screen.getByText('e3b0c44298fc1c149afbf4c8996fb924')).toBeDefined();
   });

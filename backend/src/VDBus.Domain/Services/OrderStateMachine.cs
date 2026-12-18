@@ -36,12 +36,12 @@ public class OrderStateMachine
             OrderStatus.PendingDispatch => actorRole is UserRole.Admin or UserRole.Dispatcher or UserRole.Shipper ||
                                            (currentStatus == OrderStatus.Assigned && actorRole == UserRole.Driver),
             OrderStatus.Assigned => actorRole is UserRole.Admin or UserRole.Dispatcher,
-            OrderStatus.DriverAccepted => actorRole is UserRole.Driver,
-            OrderStatus.InTransitToPickup => actorRole is UserRole.Driver,
-            OrderStatus.LoadingCargo => actorRole is UserRole.Driver,
-            OrderStatus.InTransitDelivery => actorRole is UserRole.Driver or UserRole.Dispatcher,
-            OrderStatus.Delivered => actorRole is UserRole.Driver,
-            OrderStatus.PartiallyDelivered => actorRole is UserRole.Driver or UserRole.Dispatcher,
+            OrderStatus.DriverAccepted => actorRole is UserRole.Driver or UserRole.Admin,
+            OrderStatus.InTransitToPickup => actorRole is UserRole.Driver or UserRole.Admin,
+            OrderStatus.LoadingCargo => actorRole is UserRole.Driver or UserRole.Admin,
+            OrderStatus.InTransitDelivery => actorRole is UserRole.Driver or UserRole.Dispatcher or UserRole.Admin,
+            OrderStatus.Delivered => actorRole is UserRole.Driver or UserRole.Admin,
+            OrderStatus.PartiallyDelivered => actorRole is UserRole.Driver or UserRole.Dispatcher or UserRole.Admin,
             OrderStatus.Reconciled => actorRole is UserRole.Admin or UserRole.Accountant,
             OrderStatus.Cancelled => actorRole is UserRole.Admin or UserRole.Dispatcher,
             _ => false

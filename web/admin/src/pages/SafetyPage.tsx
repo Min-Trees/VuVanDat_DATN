@@ -28,58 +28,90 @@ import {
   type IncidentWorkflowLog,
 } from '../services/apiService.modules';
 import { useDataTable } from '../hooks/useDataTable';
+import { useAuth } from '../auth/AuthContext';
+import { vehiclesService, type Vehicle } from '../services/apiService';
 import '../styles/Page.scss';
 
-const ALERT_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
+type StatusMeta = { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' };
+
+const ALERT_STATUS: Record<string | number, StatusMeta> = {
   1: { label: 'Mới', variant: 'error' },
+  Active: { label: 'Mới', variant: 'error' },
   2: { label: 'Đã ghi nhận', variant: 'warning' },
-  3: { label: 'Đang xử lý', variant: 'info' },
-  4: { label: 'Đã xử lý', variant: 'success' },
-  5: { label: 'Bỏ qua', variant: 'neutral' },
+  Acknowledged: { label: 'Đã ghi nhận', variant: 'warning' },
+  3: { label: 'Đã xử lý', variant: 'success' },
+  Resolved: { label: 'Đã xử lý', variant: 'success' },
+  4: { label: 'Bỏ qua', variant: 'neutral' },
+  Dismissed: { label: 'Bỏ qua', variant: 'neutral' },
 };
 
-const SEVERITY: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
+const SEVERITY: Record<string | number, StatusMeta> = {
   1: { label: 'Thông tin', variant: 'info' },
+  Info: { label: 'Thông tin', variant: 'info' },
   2: { label: 'Cảnh báo', variant: 'warning' },
+  Warning: { label: 'Cảnh báo', variant: 'warning' },
   3: { label: 'Nghiêm trọng', variant: 'error' },
+  Critical: { label: 'Nghiêm trọng', variant: 'error' },
   4: { label: 'Khẩn cấp', variant: 'error' },
+  Emergency: { label: 'Khẩn cấp', variant: 'error' },
 };
 
-const ACCIDENT_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
+const ACCIDENT_STATUS: Record<string | number, StatusMeta> = {
   1: { label: 'Mới ghi nhận', variant: 'error' },
+  Reported: { label: 'Mới ghi nhận', variant: 'error' },
   2: { label: 'Đang điều tra', variant: 'warning' },
+  Investigating: { label: 'Đang điều tra', variant: 'warning' },
   3: { label: 'Đã xác định trách nhiệm', variant: 'info' },
-  4: { label: 'Đã giải quyết', variant: 'success' },
+  LiabilityDetermined: { label: 'Đã xác định trách nhiệm', variant: 'info' },
+  4: { label: 'Đang bồi thường', variant: 'success' },
+  Compensating: { label: 'Đang bồi thường', variant: 'success' },
   5: { label: 'Đóng hồ sơ', variant: 'neutral' },
+  Closed: { label: 'Đóng hồ sơ', variant: 'neutral' },
 };
 
-const SOS_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
+const SOS_STATUS: Record<string | number, StatusMeta> = {
   1: { label: 'Mới', variant: 'error' },
+  Triggered: { label: 'Mới', variant: 'error' },
   2: { label: 'Đã nhận', variant: 'warning' },
-  3: { label: 'Đang xử lý', variant: 'info' },
-  4: { label: 'Đã hỗ trợ', variant: 'success' },
-  5: { label: 'Đóng', variant: 'neutral' },
+  Acknowledged: { label: 'Đã nhận', variant: 'warning' },
+  3: { label: 'Đã hỗ trợ', variant: 'success' },
+  Resolved: { label: 'Đã hỗ trợ', variant: 'success' },
+  4: { label: 'Báo nhầm', variant: 'neutral' },
+  FalseAlarm: { label: 'Báo nhầm', variant: 'neutral' },
 };
 
-const RISK_LEVEL: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
+const RISK_LEVEL: Record<string | number, StatusMeta> = {
   1: { label: 'Thấp', variant: 'success' },
+  Low: { label: 'Thấp', variant: 'success' },
   2: { label: 'Trung bình', variant: 'info' },
+  Medium: { label: 'Trung bình', variant: 'info' },
   3: { label: 'Cao', variant: 'warning' },
+  High: { label: 'Cao', variant: 'warning' },
   4: { label: 'Rất cao', variant: 'error' },
+  VeryHigh: { label: 'Rất cao', variant: 'error' },
 };
 
-const WORKFLOW_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
+const WORKFLOW_STATUS: Record<string | number, StatusMeta> = {
   1: { label: 'Mới', variant: 'error' },
+  Open: { label: 'Mới', variant: 'error' },
   2: { label: 'Đã giao', variant: 'warning' },
+  Assigned: { label: 'Đã giao', variant: 'warning' },
   3: { label: 'Đang xử lý', variant: 'info' },
-  4: { label: 'Đã giải quyết', variant: 'success' },
-  5: { label: 'Đã đóng', variant: 'neutral' },
+  InProgress: { label: 'Đang xử lý', variant: 'info' },
+  4: { label: 'Chờ khách hàng', variant: 'warning' },
+  WaitingCustomer: { label: 'Chờ khách hàng', variant: 'warning' },
+  5: { label: 'Đã giải quyết', variant: 'success' },
+  Resolved: { label: 'Đã giải quyết', variant: 'success' },
+  6: { label: 'Đã đóng', variant: 'neutral' },
+  Closed: { label: 'Đã đóng', variant: 'neutral' },
 };
 
 export const SafetyPage: React.FC = () => {
   const { t, formatNumber, formatCurrencyVnd, formatDate } = useI18n();
   const { addToast } = useToast();
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('alerts');
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
   const [alerts, setAlerts] = useState<SafetyAlert[]>([]);
   const [summary, setSummary] = useState<AlertSummary | null>(null);
@@ -119,7 +151,7 @@ export const SafetyPage: React.FC = () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [al, sm, bh, ac, pol, sos, rk, wf] = await Promise.all([
+      const [al, sm, bh, ac, pol, sos, rk, wf, veh] = await Promise.all([
         safetyService.getAlerts(),
         safetyService.getAlertSummary(),
         safetyService.getBehaviors(),
@@ -128,6 +160,7 @@ export const SafetyPage: React.FC = () => {
         safetyService.getSosRequests(),
         safetyService.getRiskAssessments(),
         safetyService.getWorkflows(),
+        vehiclesService.getVehicles().catch(() => []),
       ]);
       setAlerts(al);
       setSummary(sm);
@@ -137,6 +170,7 @@ export const SafetyPage: React.FC = () => {
       setSosRequests(sos);
       setRisks(rk);
       setWorkflows(wf);
+      setVehicles(veh);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Không thể tải dữ liệu an toàn.');
     } finally {
@@ -167,10 +201,18 @@ export const SafetyPage: React.FC = () => {
     }
     setIsSaving(true);
     try {
+      const matchedVehicle = vehicles.find(
+        (v) => v.licensePlate.toLowerCase() === formLicensePlate.trim().toLowerCase()
+      ) ?? vehicles[0];
+      if (!matchedVehicle) {
+        addToast('Không tìm thấy phương tiện hợp lệ trong đội xe.', 'error');
+        setIsSaving(false);
+        return;
+      }
       await safetyService.reportAccident({
         accidentCode: `ACC-${Date.now().toString().slice(-6)}`,
-        vehicleId: '00000000-0000-0000-0000-000000000000',
-        licensePlate: formLicensePlate,
+        vehicleId: matchedVehicle.id,
+        licensePlate: formLicensePlate.trim() || matchedVehicle.licensePlate,
         tripId: null,
         driverId: null,
         driverName: '',
@@ -203,7 +245,11 @@ export const SafetyPage: React.FC = () => {
 
   const handleAcknowledgeAlert = async (alertId: string) => {
     try {
-      await safetyService.acknowledgeAlert(alertId, '00000000-0000-0000-0000-000000000000');
+      if (!user?.id) {
+        addToast('Không xác định được người dùng đăng nhập.', 'error');
+        return;
+      }
+      await safetyService.acknowledgeAlert(alertId, user.id);
       addToast(t('safety.alertAcknowledged'), 'success');
       await fetchAll();
     } catch (err) {
@@ -232,8 +278,12 @@ export const SafetyPage: React.FC = () => {
 
   const handleAssignWorkflow = async (workflowId: string) => {
     try {
+      if (!user?.id) {
+        addToast('Không xác định được người dùng đăng nhập.', 'error');
+        return;
+      }
       await safetyService.assignWorkflow(workflowId, {
-        assignedToUserId: '00000000-0000-0000-0000-000000000000',
+        assignedToUserId: user.id,
         assignedToTeam: 'An toàn',
       });
       addToast(t('safety.workflowAssigned'), 'success');

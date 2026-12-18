@@ -28,6 +28,9 @@ public class FuelRecord : BaseEntity, ITenantEntity
 
     public DateTime PurchasedAtUtc { get; set; } = DateTime.UtcNow;
     public string ReceiptPhotoUrl { get; set; } = string.Empty;
+    public string ApprovalStatus { get; set; } = "Pending"; // Pending, Approved, Rejected
+    public string? ApprovedBy { get; set; }
+    public DateTime? ApprovedAtUtc { get; set; }
     public string Notes { get; set; } = string.Empty;
     public bool IsSimulated { get; set; } = true;
 }

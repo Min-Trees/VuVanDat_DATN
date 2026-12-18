@@ -74,11 +74,16 @@ class _CockpitScreenState extends State<CockpitScreen> {
 
   /// Cảnh báo lệnh dừng xe / neo bãi vượt giờ miễn phí từ backend.
   List<Map<String, dynamic>> _detentions = const [];
+  double _sosHoldProgress = 0.0;
+  Timer? _sosHoldTimer;
+  String _selectedSosType = 'Hỏng xe / Sự cố kỹ thuật';
+  String? _latestSosStatusLabel;
 
   @override
   void initState() {
     super.initState();
     _loadDetentions();
+    _loadSosStatus();
     unawaited(_initRealGps());
     _ticker = Timer.periodic(const Duration(seconds: 4), (timer) {
       if (!mounted) return;
@@ -206,6 +211,55 @@ class _CockpitScreenState extends State<CockpitScreen> {
     });
   }
 
+  Future<void> _loadSosStatus() async {
+    final list = await ApiService.getSosList();
+    if (!mounted || list.isEmpty) return;
+    final latest = list.first;
+    final st = latest['status']?.toString() ?? 'Triggered';
+    const labels = {
+      'Triggered': 'Mới phát (chờ tiếp nhận)',
+      '1': 'Mới phát (chờ tiếp nhận)',
+      'Acknowledged': 'Điều phối đã tiếp nhận',
+      '2': 'Điều phối đã tiếp nhận',
+      'Resolved': 'Đã xử lý / Giải quyết xong',
+      '3': 'Đã xử lý / Giải quyết xong',
+      'FalseAlarm': 'Đã đóng',
+      '4': 'Đã đóng',
+    };
+    setState(() => _latestSosStatusLabel = labels[st] ?? st);
+  }
+
+  /// Bắt đầu giữ 2 giây để kích hoạt SOS tránh bấm nhầm.
+  void _startSosHold() {
+    _sosHoldTimer?.cancel();
+    setState(() => _sosHoldProgress = 0.1);
+    _sosHoldTimer = Timer.periodic(const Duration(milliseconds: 100), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => _sosHoldProgress += 0.05);
+      if (_sosHoldProgress >= 1.0) {
+        t.cancel();
+        setState(() => _sosHoldProgress = 0.0);
+        unawaited(_handleSosEmergency());
+      }
+    });
+  }
+
+  void _cancelSosHold() {
+    _sosHoldTimer?.cancel();
+    if (_sosHoldProgress > 0 && _sosHoldProgress < 1.0 && mounted) {
+      setState(() => _sosHoldProgress = 0.0);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Giữ nút SOS đủ 2 giây để phát tín hiệu khẩn cấp.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
   /// Gửi tín hiệu SOS lên Trung tâm điều hành.
   ///
   /// Ưu tiên gửi thẳng qua API; nếu mất mạng thì đưa vào SyncQueue để
@@ -221,12 +275,13 @@ class _CockpitScreenState extends State<CockpitScreen> {
       'driverName': widget.driverName,
       'latitude': _currentLat,
       'longitude': _currentLng,
-      'emergencyType': 'COLLISION_OR_BREAKDOWN',
+      'emergencyType': _selectedSosType,
       'description':
-          'Tài xế phát tín hiệu SOS khẩn cấp từ ứng dụng di động VDBus.',
+          'Tài xế phát tín hiệu SOS khẩn cấp từ ứng dụng di động VDBus ($_selectedSosType).',
     };
 
     final result = await ApiService.sendSosEmergency(payload);
+    await _loadSosStatus();
 
     String message;
     bool sent = false;
@@ -904,24 +959,62 @@ class _CockpitScreenState extends State<CockpitScreen> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        backgroundColor: VDBusColors.errorText,
-                        foregroundColor: VDBusColors.textInverse,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          initialValue: _selectedSosType,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Loại khẩn cấp',
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'Hỏng xe / Sự cố kỹ thuật', child: Text('Hỏng xe', style: TextStyle(fontSize: 11))),
+                            DropdownMenuItem(value: 'Tai nạn giao thông', child: Text('Tai nạn', style: TextStyle(fontSize: 11))),
+                            DropdownMenuItem(value: 'Sức khỏe tài xế', child: Text('Sức khỏe', style: TextStyle(fontSize: 11))),
+                            DropdownMenuItem(value: 'Cảnh báo an ninh', child: Text('An ninh', style: TextStyle(fontSize: 11))),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _selectedSosType = v);
+                          },
                         ),
-                      ),
-                      onPressed: _handleSosEmergency,
-                      icon: const Icon(Icons.emergency, size: 16),
-                      label: const Text(
-                        'SOS KHẨN CẤP',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 11,
+                        const SizedBox(height: 6),
+                        GestureDetector(
+                          onLongPressStart: (_) => _startSosHold(),
+                          onLongPressEnd: (_) => _cancelSosHold(),
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              backgroundColor: VDBusColors.errorText,
+                              foregroundColor: VDBusColors.textInverse,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            onPressed: _cancelSosHold,
+                            icon: const Icon(Icons.emergency, size: 16),
+                            label: Text(
+                              _sosHoldProgress > 0
+                                  ? 'ĐANG GIỮ SOS (${(_sosHoldProgress * 100).round()}%)'
+                                  : 'GIỮ 2s GỬI SOS',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                        if (_latestSosStatusLabel != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'SOS gần nhất: $_latestSosStatusLabel',
+                              style: const TextStyle(fontSize: 10, color: VDBusColors.errorText, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],

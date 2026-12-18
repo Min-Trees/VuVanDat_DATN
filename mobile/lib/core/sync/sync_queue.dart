@@ -373,26 +373,13 @@ class SyncQueueService {
         final orderId = item.payload['orderId']?.toString();
         if (orderId == null || orderId.isEmpty) return false;
         final accepted = item.payload['accepted'] == true;
-        if (!accepted) {
-          final res = await ApiService.client.post(
-            Uri.parse('${ApiService.baseUrl}/trips/respond-offer'),
-            headers: headers,
-            body: jsonEncode(item.payload),
-          );
-          return res.statusCode == 200 ||
-              res.statusCode == 201 ||
-              res.statusCode == 404;
-        }
-        final vehicleId = item.payload['vehicleId']?.toString();
-        final driverId = item.payload['driverId']?.toString();
-        if (vehicleId == null || driverId == null) return false;
         final res = await ApiService.client.post(
-          Uri.parse('${ApiService.baseUrl}/dispatch/assign'),
+          Uri.parse('${ApiService.baseUrl}/dispatch/driver-offer/$orderId/respond'),
           headers: headers,
           body: jsonEncode({
-            'orderId': orderId,
-            'vehicleId': vehicleId,
-            'driverId': driverId,
+            'accepted': accepted,
+            'reason': item.payload['reason'] ??
+                (accepted ? 'Tài xế đã nhận lệnh' : 'Tài xế từ chối chuyến'),
           }),
         );
         return res.statusCode == 200 || res.statusCode == 201;

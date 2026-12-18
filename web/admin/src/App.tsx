@@ -31,6 +31,7 @@ import { PartnersPage } from './pages/PartnersPage';
 import { FinancePage } from './pages/FinancePage';
 import { AdminSystemPage } from './pages/AdminSystemPage';
 import { TripsPage } from './pages/TripsPage';
+import { TripDetailPage } from './pages/TripDetailPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UsersPage } from './pages/UsersPage';
@@ -38,6 +39,30 @@ import { UsersPage } from './pages/UsersPage';
 const MainContent = () => {
   const { isAuthenticated, isLoading, user } = useAuth();
   const [currentTab, setCurrentTab] = useState('dashboard');
+  const [selectedTripId, setSelectedTripId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('tripId');
+  });
+
+  const handleTabChange = (nextTab: string) => {
+    setSelectedTripId(null);
+    setCurrentTab(nextTab);
+  };
+
+  const openTripDetail = (tripId: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tripId', tripId);
+    window.history.replaceState({}, '', url.toString());
+    setSelectedTripId(tripId);
+    setCurrentTab('trips');
+  };
+
+  const closeTripDetail = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('tripId');
+    window.history.replaceState({}, '', url.toString());
+    setSelectedTripId(null);
+  };
 
   const requiredPermission = TAB_PERMISSIONS[currentTab];
   const effectiveTab =
@@ -58,12 +83,18 @@ const MainContent = () => {
   }
 
   return (
-    <AppLayout currentTab={effectiveTab} onTabChange={setCurrentTab}>
-      {effectiveTab === 'dashboard' && <DashboardPage />}
+    <AppLayout currentTab={effectiveTab} onTabChange={handleTabChange}>
+      {effectiveTab === 'dashboard' && <DashboardPage onNavigate={handleTabChange} />}
       {effectiveTab === 'orders' && <OrdersPage />}
       {effectiveTab === 'dispatch' && <DispatchConsolePage />}
       {effectiveTab === 'operations' && <OperationsPage />}
-      {effectiveTab === 'trips' && <TripsPage />}
+      {effectiveTab === 'trips' && (
+        selectedTripId ? (
+          <TripDetailPage tripId={selectedTripId} onBack={closeTripDetail} />
+        ) : (
+          <TripsPage onOpenTripDetail={openTripDetail} />
+        )
+      )}
       {effectiveTab === 'delivery' && <DeliveryPage />}
       {effectiveTab === 'commerce' && <CommercePage />}
       {effectiveTab === 'safety' && <SafetyPage />}

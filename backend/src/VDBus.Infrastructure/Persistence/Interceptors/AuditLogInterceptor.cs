@@ -57,6 +57,24 @@ public class AuditLogInterceptor : SaveChangesInterceptor
 
         foreach (var entry in entries)
         {
+            var actor = _currentTenantService.UserId ?? "System";
+            if (entry.Entity is BaseEntity baseEntity)
+            {
+                if (entry.State == EntityState.Added)
+                {
+                    if (string.IsNullOrWhiteSpace(baseEntity.CreatedBy))
+                        baseEntity.CreatedBy = actor;
+                    if (baseEntity.Version <= 0)
+                        baseEntity.Version = 1;
+                }
+                else if (entry.State == EntityState.Modified)
+                {
+                    baseEntity.UpdatedAtUtc = DateTime.UtcNow;
+                    baseEntity.UpdatedBy = actor;
+                    baseEntity.Version = Math.Max(1, baseEntity.Version) + 1;
+                }
+            }
+
             var entityName = entry.Metadata.ClrType.Name;
             var primaryKey = entry.Properties.FirstOrDefault(p => p.Metadata.IsPrimaryKey())?.CurrentValue?.ToString() ?? string.Empty;
 

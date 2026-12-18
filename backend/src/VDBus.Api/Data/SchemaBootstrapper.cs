@@ -329,7 +329,7 @@ public static class SchemaBootstrapper
         }
         if (underlying == typeof(int) || underlying == typeof(long) || underlying == typeof(short))
         {
-            return " DEFAULT 0";
+            return property.GetColumnName() == "Version" ? " DEFAULT 1" : " DEFAULT 0";
         }
         if (underlying == typeof(decimal) || underlying == typeof(double) || underlying == typeof(float))
         {

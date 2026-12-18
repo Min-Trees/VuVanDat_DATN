@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Button,
   Input,
@@ -14,10 +14,14 @@ import {
   IconRadio,
   IconClock,
   IconShield,
+  IconPlus,
 } from '@vdbus/design-system';
 import { useAuth } from '../auth/AuthContext';
 import { hasPermission, normalizeRole, TAB_PERMISSIONS, type Permission } from '../auth/rbac';
 import { useI18n } from '../i18n/i18nContext';
+import { GlobalSearchResultGroup, ordersService, searchService } from '../services/apiService';
+import { apiClient } from '../services/apiClient';
+import { useDebounce } from '../utils/vnFormat';
 import './Layout.scss';
 
 export interface AppLayoutProps {
@@ -38,11 +42,149 @@ interface NavGroup {
 
 export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, children }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [showAlertMenu, setShowAlertMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedQuery = useDebounce(searchQuery, 300);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchResults, setSearchResults] = useState<{
+    orders: GlobalSearchResultGroup[];
+    trips: GlobalSearchResultGroup[];
+    vehicles: GlobalSearchResultGroup[];
+    drivers: GlobalSearchResultGroup[];
+    customers: GlobalSearchResultGroup[];
+  } | null>(null);
+  const [pendingDispatchCount, setPendingDispatchCount] = useState(0);
+  const [newOrdersCount, setNewOrdersCount] = useState(0);
+  const [liveAlerts, setLiveAlerts] = useState<{ id: string; type: string; text: string }[]>([]);
+  const [activeSosList, setActiveSosList] = useState<any[]>([]);
+  const lastSosCountRef = useRef(0);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
   const { user, logout } = useAuth();
   const { locale, setLocale, t } = useI18n();
   const userRole = normalizeRole(user?.role);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('vdbus_theme');
+    if (saved === 'dark' || saved === 'light') {
+      document.documentElement.setAttribute('data-theme', saved);
+    }
+  }, []);
+
+  // Global search keyboard shortcut: Ctrl+K or '/'
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const input = searchBoxRef.current?.querySelector('input');
+        input?.focus();
+        setSearchOpen(true);
+      } else if (!isTyping && e.key === '/') {
+        e.preventDefault();
+        const input = searchBoxRef.current?.querySelector('input');
+        input?.focus();
+        setSearchOpen(true);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setShowAlertMenu(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Debounced global search query
+  useEffect(() => {
+    const q = debouncedQuery.trim();
+    if (!q) {
+      setSearchResults(null);
+      return;
+    }
+    let cancelled = false;
+    const run = async () => {
+      setSearchLoading(true);
+      try {
+        const res = await searchService.globalSearch(q);
+        if (!cancelled) {
+          setSearchResults(res);
+          setSearchOpen(true);
+        }
+      } catch {
+        if (!cancelled) setSearchResults(null);
+      } finally {
+        if (!cancelled) setSearchLoading(false);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery]);
+
+  // Dynamic badge counts + Active SOS global monitor
+  useEffect(() => {
+    let cancelled = false;
+    const fetchCounts = async () => {
+      try {
+        const orders = await ordersService.getOrders();
+        if (!cancelled && Array.isArray(orders)) {
+          const pending = orders.filter((o: any) => o.status === 'PendingDispatch' || o.status === 'Draft' || o.status === 1 || o.status === 2).length;
+          setNewOrdersCount(orders.length);
+          setPendingDispatchCount(pending);
+        }
+      } catch {
+        // leave 0
+      }
+      try {
+        const [alertsRes, sosRes] = await Promise.all([
+          apiClient.get('/safety/alerts'),
+          apiClient.get('/safety/sos').catch(() => ({ data: [] })),
+        ]);
+        if (!cancelled && Array.isArray(alertsRes.data)) {
+          const open = alertsRes.data
+            .filter((a: any) => a.status !== 'Resolved' && a.status !== 3)
+            .slice(0, 6)
+            .map((a: any) => ({
+              id: a.id,
+              type: a.severity === 'Critical' || a.severity === 'High' ? 'error' : 'warning',
+              text: a.title || a.description || 'Cảnh báo vận hành',
+            }));
+          setLiveAlerts(open);
+        }
+        if (!cancelled && Array.isArray(sosRes.data)) {
+          const triggered = sosRes.data.filter(
+            (s: any) => s.status === 'Triggered' || s.status === 1
+          );
+          if (triggered.length > lastSosCountRef.current) {
+            try {
+              const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+              const osc = ctx.createOscillator();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(880, ctx.currentTime);
+              osc.connect(ctx.destination);
+              osc.start();
+              osc.stop(ctx.currentTime + 0.18);
+            } catch {
+              // Audio blocked in headless browser
+            }
+          }
+          lastSosCountRef.current = triggered.length;
+          setActiveSosList(triggered);
+        }
+      } catch {
+        // leave empty
+      }
+    };
+    void fetchCounts();
+    const timer = window.setInterval(() => void fetchCounts(), 10000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [currentTab]);
 
   const ROLE_DISPLAY_VI: Record<string, string> = {
     Admin: 'Quản trị viên Hệ thống',
@@ -53,13 +195,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
     Shipper: 'Chủ hàng',
   };
 
-  React.useEffect(() => {
-    const saved = localStorage.getItem('vdbus_theme');
-    if (saved === 'dark' || saved === 'light') {
-      document.documentElement.setAttribute('data-theme', saved);
-    }
-  }, []);
-
   const toggleTheme = () => {
     const currentTheme = document.documentElement.getAttribute('data-theme');
     const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
@@ -67,96 +202,88 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
     localStorage.setItem('vdbus_theme', newTheme);
   };
 
-  // 10 Phân nhóm nghiệp vụ chuẩn Enterprise SaaS TMS
+  // 7 Nhóm điều hướng theo luồng công việc chuẩn TransOps (Bước 3)
   const navGroups: NavGroup[] = [
     {
-      groupName: 'TỔNG QUAN',
+      groupName: 'VẬN HÀNH',
       items: [
-        { id: 'dashboard', label: t('nav.dashboard') || 'Bàn điều hành', icon: <IconSliders size={16} /> },
+        { id: 'dashboard', label: t('nav.dashboard') || 'Tổng quan điều hành', icon: <IconSliders size={16} /> },
+        { id: 'orders', label: 'Đơn hàng', icon: <IconFileText size={16} />, badge: newOrdersCount > 0 ? String(newOrdersCount) : undefined },
+        { id: 'dispatch', label: 'Điều phối (bản đồ)', icon: <IconMapPin size={16} />, badge: pendingDispatchCount > 0 ? String(pendingDispatchCount) : undefined },
+        { id: 'trips', label: 'Chuyến xe', icon: <IconTruck size={16} /> },
+        { id: 'fleet-map', label: 'Theo dõi trực tiếp', icon: <IconRadio size={16} /> },
+        { id: 'safety', label: 'Sự cố & SOS', icon: <IconShield size={16} />, badge: liveAlerts.length > 0 ? String(liveAlerts.length) : undefined },
+        { id: 'operations', label: 'Kế hoạch & Tối ưu', icon: <IconSliders size={16} /> },
       ],
     },
     {
-      groupName: 'KINH DOANH & DỊCH VỤ',
+      groupName: 'TÀI NGUYÊN',
       items: [
-        { id: 'commerce', label: t('nav.commerce') || 'Kinh doanh & Dịch vụ', icon: <IconBuilding size={16} /> },
+        { id: 'vehicles', label: 'Phương tiện', icon: <IconTruck size={16} /> },
+        { id: 'drivers', label: 'Tài xế', icon: <IconUser size={16} /> },
+        { id: 'fuel', label: 'Bảo dưỡng & Nhiên liệu', icon: <IconSliders size={16} /> },
+        { id: 'fleet', label: 'Kho / Bãi / Tài sản', icon: <IconBuilding size={16} /> },
       ],
     },
     {
-      groupName: 'VẬN HÀNH & CHUYẾN VẬN',
+      groupName: 'KHÁCH HÀNG & KINH DOANH',
       items: [
-        { id: 'orders', label: t('nav.orders') || 'Đơn hàng vận tải', icon: <IconFileText size={16} />, badge: '12' },
-        { id: 'dispatch', label: t('nav.dispatch') || 'Bàn điều độ gom chuyến', icon: <IconSliders size={16} />, badge: 'Mới' },
-        { id: 'operations', label: t('nav.operations') || 'Kế hoạch & Tối ưu tuyến', icon: <IconMapPin size={16} /> },
-        { id: 'trips', label: t('nav.trips') || 'Chuyến vận', icon: <IconFileText size={16} /> },
-        { id: 'fleet-map', label: t('nav.fleetMap') || 'Bản đồ giám sát xe', icon: <IconMapPin size={16} /> },
+        { id: 'customers', label: 'Khách hàng', icon: <IconBuilding size={16} /> },
+        { id: 'commerce', label: 'Hợp đồng & Bảng giá', icon: <IconFileText size={16} /> },
+        { id: 'partners', label: 'Đối tác vận tải', icon: <IconTruck size={16} /> },
+        { id: 'regulations', label: 'Tuyến & Giờ cấm tải', icon: <IconClock size={16} /> },
       ],
     },
     {
-      groupName: 'GIAO NHẬN & HÀNG HÓA',
+      groupName: 'TÀI CHÍNH',
       items: [
-        { id: 'delivery', label: t('nav.delivery') || 'Giao nhận & Hàng hóa', icon: <IconFileText size={16} /> },
+        { id: 'invoices', label: 'Hóa đơn & Công nợ', icon: <IconFileText size={16} /> },
+        { id: 'finance', label: 'Chi phí & Quyết toán', icon: <IconSliders size={16} /> },
+        { id: 'vetc', label: 'Đối soát Trạm BOT', icon: <IconMapPin size={16} /> },
       ],
     },
     {
-      groupName: 'AN TOÀN & SỰ CỐ',
+      groupName: 'CHỨNG TỪ & GIÁM SÁT',
       items: [
-        { id: 'safety', label: t('nav.safety') || 'An toàn & Sự cố', icon: <IconShield size={16} /> },
-        { id: 'telematics', label: t('nav.telematics') || 'Chuỗi lạnh & Lốp TPMS', icon: <IconRadio size={16} />, badge: 'Cảnh báo' },
-        { id: 'hos-detention', label: t('nav.hosDetention') || 'Giờ lái HOS & Dừng chờ', icon: <IconClock size={16} /> },
-        { id: 'regulations', label: t('nav.regulations') || 'Luật & Giờ cấm tải', icon: <IconSliders size={16} /> },
+        { id: 'delivery', label: 'Phiếu giao nhận (POD)', icon: <IconFileText size={16} /> },
+        { id: 'telematics', label: 'Chuỗi lạnh & Lốp TPMS', icon: <IconRadio size={16} /> },
+        { id: 'hos-detention', label: 'Giờ lái HOS & Neo xe', icon: <IconClock size={16} /> },
+        { id: 'axle-load', label: 'Tải trọng trục', icon: <IconTruck size={16} /> },
       ],
     },
     {
-      groupName: 'ĐỘI XE & TÀI SẢN',
+      groupName: 'BÁO CÁO',
       items: [
-        { id: 'fleet', label: t('nav.fleet') || 'Đội xe & Tài sản nâng cao', icon: <IconTruck size={16} /> },
-        { id: 'vehicles', label: t('nav.vehicles') || 'Hồ sơ Xe & Rơ-moóc', icon: <IconTruck size={16} /> },
-        { id: 'drivers', label: t('nav.drivers') || 'Danh sách Tài xế', icon: <IconUser size={16} /> },
-        { id: 'driver', label: t('nav.driver') || 'Tài xế & Nhân sự vận tải', icon: <IconUser size={16} /> },
-        { id: 'fuel', label: t('nav.fuel') || 'Nhiên liệu & Bảo dưỡng', icon: <IconSliders size={16} /> },
-        { id: 'axle-load', label: t('nav.axleLoad') || 'Kiểm soát tải trọng trục', icon: <IconTruck size={16} /> },
+        { id: 'pnl', label: 'Hiệu suất & Lãi lỗ P&L', icon: <IconFileText size={16} /> },
+        { id: 'driver', label: 'Hiệu suất & Lương tài xế', icon: <IconUser size={16} /> },
+        { id: 'subscriptions', label: 'Định mức & AI Copilot', icon: <IconRadio size={16} /> },
       ],
     },
     {
-      groupName: 'ĐỐI TÁC VẬN TẢI',
+      groupName: 'QUẢN LÝ TỔ CHỨC & HỆ THỐNG',
       items: [
-        { id: 'partners', label: t('nav.partners') || 'Nhà cung cấp & Đối tác', icon: <IconBuilding size={16} /> },
-      ],
-    },
-    {
-      groupName: 'TÀI CHÍNH & KẾ TOÁN',
-      items: [
-        { id: 'finance', label: t('nav.finance') || 'Tài chính & Kế toán vận tải', icon: <IconFileText size={16} /> },
-        { id: 'customers', label: t('nav.customers') || 'Khách hàng & Chủ hàng', icon: <IconBuilding size={16} /> },
-        { id: 'vetc', label: t('nav.vetc') || 'Đối soát Trạm BOT', icon: <IconSliders size={16} /> },
-        { id: 'invoices', label: t('nav.invoices') || 'Hóa đơn & Doanh thu', icon: <IconFileText size={16} /> },
-        { id: 'pnl', label: t('nav.pnl') || 'Lãi lỗ theo Chuyến (P&L)', icon: <IconFileText size={16} /> },
-        { id: 'subscriptions', label: t('nav.subscriptions') || 'Đa thuê bao & Gói cước', icon: <IconBuilding size={16} /> },
-      ],
-    },
-    {
-      groupName: 'QUẢN TRỊ HỆ THỐNG',
-      items: [
-        { id: 'admin', label: t('nav.admin') || 'Quản trị hệ thống', icon: <IconShield size={16} /> },
-        { id: 'users', label: t('nav.users') || 'Người dùng & Phân quyền', icon: <IconUser size={16} /> },
-        { id: 'audit', label: t('nav.audit') || 'Nhật ký kiểm toán', icon: <IconFileText size={16} /> },
-        { id: 'settings', label: t('nav.settings') || 'Cấu hình hệ thống', icon: <IconSliders size={16} /> },
+        { id: 'admin', label: 'Công ty / Chi nhánh', icon: <IconBuilding size={16} /> },
+        { id: 'users', label: 'Người dùng & Phân quyền', icon: <IconUser size={16} /> },
+        { id: 'audit', label: 'Nhật ký hệ thống', icon: <IconFileText size={16} /> },
+        { id: 'settings', label: 'Cấu hình cảnh báo', icon: <IconSliders size={16} /> },
       ],
     },
   ];
 
-  // Danh mục cảnh báo khẩn cấp hệ thống
-  const activeAlerts = [
-    { id: 1, type: 'error', text: 'Xe 43C-189.24: Nhiệt độ khoang lạnh -14.2°C (Vượt ngưỡng an toàn -16°C)' },
-    { id: 2, type: 'warning', text: 'Tài xế Nguyễn Văn Tuấn: Lái xe liên tục 3h48m (Sắp chạm ngưỡng tối đa 4h)' },
-    { id: 3, type: 'warning', text: 'Xe 29H-882.19: Sắp vào giờ cấm tải nội đô Đà Nẵng (16:30 - 19:00)' },
-    { id: 4, type: 'info', text: 'Trạm BOT Điện Bàn: Đã ghi nhận trừ phí tự động ePass 76.000 đ' },
-  ];
+  const searchSections = searchResults
+    ? [
+        { title: 'Đơn hàng', rows: searchResults.orders },
+        { title: 'Chuyến xe', rows: searchResults.trips },
+        { title: 'Phương tiện', rows: searchResults.vehicles },
+        { title: 'Tài xế', rows: searchResults.drivers },
+        { title: 'Khách hàng', rows: searchResults.customers },
+      ].filter((s) => s.rows.length > 0)
+    : [];
 
   return (
     <div className="vdbus-app">
       {/* Sidebar Doanh nghiệp Phân nhóm */}
-      <aside className={`vdbus-sidebar ${isCollapsed ? 'vdbus-sidebar--collapsed' : ''}`}>
+      <aside className={`vdbus-sidebar ${isCollapsed ? 'vdbus-sidebar--collapsed' : ''} ${isMobileOpen ? 'vdbus-sidebar--open' : ''}`}>
         <div className="vdbus-sidebar__brand">
           {!isCollapsed && (
             <div className="vdbus-sidebar__logo-container">
@@ -195,7 +322,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
                   <button
                     key={item.id}
                     className={`vdbus-sidebar__link ${isActive ? 'vdbus-sidebar__link--active' : ''}`}
-                    onClick={() => onTabChange(item.id)}
+                    onClick={() => {
+                      onTabChange(item.id);
+                      setIsMobileOpen(false);
+                    }}
                     title={isCollapsed ? item.label : undefined}
                   >
                     <span className="vdbus-sidebar__icon">{item.icon}</span>
@@ -228,22 +358,112 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
         {/* Header Cấp Doanh nghiệp */}
         <header className="vdbus-header">
           <div className="vdbus-header__left">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsMobileOpen((p) => !p)}
+              aria-label="Mở menu điều hướng"
+            >
+              <IconMenu size={16} />
+            </Button>
             <div className="vdbus-header__tenant" title="Tổ chức / Chi nhánh vận tải">
               <IconBuilding size={16} />
               <span className="vdbus-header__tenant-name">{user?.tenantName || 'Chi nhánh Đà Nẵng - Miền Trung'}</span>
               <Badge variant="info">Đa thuê bao</Badge>
             </div>
-            <div className="vdbus-header__search">
+            <div className="vdbus-header__search" ref={searchBoxRef} style={{ position: 'relative' }}>
               <Input
-                placeholder="Tra cứu biển số xe, mã chuyến, mã đơn hàng..."
+                placeholder="Tìm toàn cục (Ctrl+K hoặc /)..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => searchQuery.trim() && setSearchOpen(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchOpen(true);
+                }}
                 size="sm"
               />
+              {searchOpen && searchQuery.trim() !== '' && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    left: 0,
+                    width: '420px',
+                    maxWidth: '90vw',
+                    maxHeight: '360px',
+                    overflowY: 'auto',
+                    backgroundColor: 'var(--vdbus-color-bg-surface)',
+                    border: '1px solid var(--vdbus-color-border-default)',
+                    borderRadius: 'var(--vdbus-radius-card)',
+                    boxShadow: 'var(--vdbus-shadow-lg)',
+                    zIndex: 400,
+                    padding: 'var(--vdbus-space-2)',
+                  }}
+                >
+                  {searchLoading ? (
+                    <div style={{ padding: 'var(--vdbus-space-3)', fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
+                      Đang tìm kiếm...
+                    </div>
+                  ) : searchSections.length === 0 ? (
+                    <div style={{ padding: 'var(--vdbus-space-3)', fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
+                      Không tìm thấy kết quả phù hợp cho "{searchQuery}"
+                    </div>
+                  ) : (
+                    searchSections.map((sec) => (
+                      <div key={sec.title} style={{ marginBottom: 'var(--vdbus-space-2)' }}>
+                        <div style={{ fontSize: 'var(--vdbus-font-size-2xs)', fontWeight: 700, color: 'var(--vdbus-color-text-muted)', padding: '4px 8px', textTransform: 'uppercase' }}>
+                          {sec.title}
+                        </div>
+                        {sec.rows.map((row) => (
+                          <button
+                            key={row.id}
+                            type="button"
+                            onClick={() => {
+                              onTabChange(row.tab);
+                              setSearchOpen(false);
+                            }}
+                            style={{
+                              width: '100%',
+                              textAlign: 'left',
+                              background: 'none',
+                              border: 'none',
+                              borderRadius: 'var(--vdbus-radius-md)',
+                              padding: '6px 8px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '2px',
+                            }}
+                          >
+                            <span style={{ fontSize: 'var(--vdbus-font-size-sm)', fontWeight: 600, color: 'var(--vdbus-color-text-primary)' }}>
+                              {row.title}
+                            </span>
+                            <span style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
+                              {row.subtitle}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="vdbus-header__right">
+            {hasPermission(user?.role, 'orders.manage') && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  onTabChange('orders');
+                  window.dispatchEvent(new CustomEvent('vdbus:open-create-order'));
+                }}
+              >
+                <IconPlus size={14} /> Tạo đơn
+              </Button>
+            )}
             {/* Trung tâm Cảnh báo khẩn cấp */}
             <div className="vdbus-header__alert-wrapper">
               <button
@@ -252,22 +472,30 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
                 title="Cảnh báo vận hành & an toàn"
               >
                 <IconClock size={16} />
-                <span className="vdbus-header__alert-count">3</span>
+                <span className="vdbus-header__alert-count">{liveAlerts.length}</span>
               </button>
 
               {showAlertMenu && (
                 <div className="vdbus-alert-dropdown">
                   <div className="vdbus-alert-dropdown__header">
                     <strong>CẢNH BÁO VẬN HÀNH THỜI GIAN THỰC</strong>
-                    <Badge variant="error">3 Khẩn cấp</Badge>
+                    <Badge variant={liveAlerts.length > 0 ? 'error' : 'success'}>
+                      {liveAlerts.length} Đang mở
+                    </Badge>
                   </div>
                   <div className="vdbus-alert-dropdown__body">
-                    {activeAlerts.map((alert) => (
-                      <div key={alert.id} className={`vdbus-alert-item vdbus-alert-item--${alert.type}`}>
-                        <span className="vdbus-alert-item__bullet" />
-                        <span className="vdbus-alert-item__text">{alert.text}</span>
+                    {liveAlerts.length === 0 ? (
+                      <div style={{ padding: 'var(--vdbus-space-3)', fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
+                        Chưa có cảnh báo mở.
                       </div>
-                    ))}
+                    ) : (
+                      liveAlerts.map((alert) => (
+                        <div key={alert.id} className={`vdbus-alert-item vdbus-alert-item--${alert.type}`}>
+                          <span className="vdbus-alert-item__bullet" />
+                          <span className="vdbus-alert-item__text">{alert.text}</span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -319,6 +547,32 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
 
         {/* Nội dung trang nghiệp vụ */}
         <main className="vdbus-content-area" role="main">
+          {activeSosList.length > 0 && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--vdbus-color-error-bg)',
+                color: 'var(--vdbus-color-error-text)',
+                border: '1px solid var(--vdbus-color-error-border)',
+                borderRadius: 'var(--vdbus-radius-card)',
+                padding: '10px 16px',
+                marginBottom: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <strong>CẢNH BÁO SOS KHẨN CẤP ({activeSosList.length}):</strong>{' '}
+                Xe {activeSosList[0].licensePlate} — Tài xế {activeSosList[0].driverName} ({activeSosList[0].emergencyType || 'Khẩn cấp'})
+              </div>
+              <Button variant="danger" size="sm" onClick={() => onTabChange('safety')}>
+                Mở bản đồ &amp; Tiếp nhận SOS
+              </Button>
+            </div>
+          )}
           {children}
         </main>
       </div>

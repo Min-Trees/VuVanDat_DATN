@@ -6,13 +6,13 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vdbus_driver/core/sync/sync_queue.dart';
 import 'package:vdbus_driver/services/api_service.dart';
-
+import 'test_token.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
     SharedPreferences.setMockInitialValues({
-      'vdbus_driver_token': 'test-token',
+      'vdbus_driver_token': testJwt,
       'vdbus_driver_id': 'd1000000-0000-0000-0000-000000000001',
       'vdbus_driver_vehicle_id': 'e1000000-0000-0000-0000-000000000001',
       'vdbus_driver_vehicle_plate': '43C-189.24',

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   PageHeader,
   Button,
@@ -15,29 +15,24 @@ import {
   IconPlus,
   IconSearch,
   IconRefresh,
+  IconEdit,
+  IconTrash,
+  IconUpload,
   useToast,
 } from '@vdbus/design-system';
-import { useI18n } from '../i18n/i18nContext';
-import { apiClient } from '../services/apiClient';
-
-export interface OrderItemRecord {
-  id: string;
-  itemDescription: string;
-  quantity: number;
-  unit: string;
-  weightKg: number;
-  volumeCbm: number;
-}
+import { customersService, ordersService } from '../services/apiService';
+import { useServerTable } from '../hooks/useServerTable';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { ImportCsvModal } from '../components/ImportCsvModal';
+import { SavedViewsBar, ActiveChip } from '../components/SavedViewsBar';
+import { formatDateTimeVi, formatIntVi, formatNumberVi, formatVnd, formatWeightTons } from '../utils/vnFormat';
 
 export interface OrderRecord {
   id: string;
   orderCode: string;
   customerId: string;
-  customer?: {
-    id: string;
-    name: string;
-    phoneNumber: string;
-  };
+  customer?: { id: string; name: string; phoneNumber?: string };
+  requiredVehicleType?: number | string;
   pickupAddress: string;
   pickupLat: number;
   pickupLng: number;
@@ -62,610 +57,657 @@ export interface OrderRecord {
   trip?: {
     id: string;
     tripCode: string;
-    vehicle?: {
-      licensePlate: string;
-      makeModel: string;
-    };
-    driver?: {
-      fullName: string;
-      phoneNumber: string;
-    };
+    vehicle?: { licensePlate: string; makeModel: string };
+    driver?: { fullName: string; phoneNumber: string };
   };
   podRecord?: {
     id: string;
-    receiverName: string;
-    deliveryTimeUtc: string;
+    recipientName?: string;
+    receiverName?: string;
+    timestampUtc?: string;
+    deliveryTimeUtc?: string;
     hashSha256: string;
     notes?: string;
   };
   createdAtUtc: string;
+  version?: number;
 }
 
-const orderStatusMeta: Record<string, { label: string; variant: 'neutral' | 'success' | 'warning' | 'error' | 'info' }> = {
+const ORDER_STATUS_META: Record<string, { label: string; variant: 'neutral' | 'success' | 'warning' | 'error' | 'info' }> = {
   Draft: { label: 'Nháp', variant: 'neutral' },
   PendingDispatch: { label: 'Chờ điều xe', variant: 'warning' },
   Assigned: { label: 'Đã gán xe', variant: 'info' },
   DriverAccepted: { label: 'Tài xế đã nhận', variant: 'info' },
   InTransitToPickup: { label: 'Đang đến kho lấy', variant: 'info' },
   LoadingCargo: { label: 'Đang bốc hàng', variant: 'info' },
-  PickedUp: { label: 'Đã lấy hàng', variant: 'info' },
-  InTransitDelivery: { label: 'Đang giao hàng', variant: 'info' },
-  InTransit: { label: 'Đang vận chuyển', variant: 'info' },
+  InTransitDelivery: { label: 'Đang vận chuyển', variant: 'info' },
   Delivered: { label: 'Đã giao hàng', variant: 'success' },
   PartiallyDelivered: { label: 'Giao một phần', variant: 'warning' },
   Reconciled: { label: 'Đã đối soát', variant: 'success' },
   Cancelled: { label: 'Đã hủy', variant: 'error' },
 };
 
+const defaultWindowStart = () => new Date().toISOString().slice(0, 16);
+const defaultWindowEnd = (hoursAhead: number) => new Date(Date.now() + hoursAhead * 3600000).toISOString().slice(0, 16);
+
 export const OrdersPage: React.FC = () => {
-  const { formatCurrencyVnd } = useI18n();
   const { addToast } = useToast();
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [customers, setCustomers] = useState<{ id: string; name: string }[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<OrderRecord | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<OrderRecord | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
-  // Create form state
-  const [formData, setFormData] = useState({
-    customerId: 'c1000000-0000-0000-0000-000000000001',
+  const createEmptyForm = (defaultCustId = '') => ({
+    customerId: defaultCustId,
+    requiredVehicleType: '2',
     pickupAddress: '',
     pickupContactName: '',
     pickupContactPhone: '',
-    pickupWindowStartUtc: new Date().toISOString().slice(0, 16),
-    pickupWindowEndUtc: new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 16),
+    pickupWindowStart: defaultWindowStart(),
+    pickupWindowEnd: defaultWindowEnd(3),
     deliveryAddress: '',
     deliveryContactName: '',
     deliveryContactPhone: '',
-    deliveryWindowStartUtc: new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 16),
-    deliveryWindowEndUtc: new Date(Date.now() + 10 * 3600000).toISOString().slice(0, 16),
+    deliveryWindowStart: defaultWindowEnd(4),
+    deliveryWindowEnd: defaultWindowEnd(8),
     totalWeightKg: 5000,
-    totalVolumeCbm: 20,
-    freightAmountVnd: 4000000,
+    totalVolumeCbm: 15,
+    freightAmountVnd: 4500000,
     notes: '',
   });
 
-  const fetchOrders = async () => {
-    setIsLoading(true);
-    try {
-      const res = await apiClient.get<OrderRecord[]>('/orders');
-      if (Array.isArray(res.data)) {
-        setOrders(res.data);
-      }
-    } catch {
-      addToast('Không tải được đơn hàng từ máy chủ — đang dùng dữ liệu tạm.', 'warning');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [formData, setFormData] = useState(createEmptyForm());
 
   useEffect(() => {
-    fetchOrders();
+    customersService
+      .getCustomers()
+      .then((list) => {
+        setCustomers(list);
+        if (list.length > 0) {
+          setFormData((prev) => (prev.customerId ? prev : { ...prev, customerId: list[0].id }));
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      const matchSearch =
-        !searchTerm.trim() ||
-        o.orderCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        o.pickupAddress.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        o.deliveryAddress.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (o.customer?.name && o.customer.name.toLowerCase().includes(searchTerm.toLowerCase()));
-      const matchStatus = statusFilter === 'ALL' || o.status === statusFilter;
-      return matchSearch && matchStatus;
-    });
-  }, [orders, searchTerm, statusFilter]);
+  useEffect(() => {
+    const handler = () => openCreate();
+    window.addEventListener('vdbus:open-create-order', handler);
+    return () => window.removeEventListener('vdbus:open-create-order', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customers]);
 
-  const handleCreateOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.pickupAddress.trim() || !formData.deliveryAddress.trim()) {
-      addToast('Vui lòng nhập địa chỉ lấy và giao hàng.', 'error');
-      return;
+  const table = useServerTable<OrderRecord, { status: string; customerId: string; fromDate: string; toDate: string }>({
+    viewKey: 'orders',
+    defaultFilters: { status: 'ALL', customerId: 'ALL', fromDate: '', toDate: '' },
+    defaultSort: [{ key: 'createdAtUtc', direction: 'desc' }],
+    fetcher: ({ page, pageSize, search, sort, filters }) =>
+      ordersService.getPaged({
+        page,
+        pageSize,
+        search,
+        sort,
+        status: filters.status === 'ALL' ? undefined : filters.status,
+        customerId: filters.customerId === 'ALL' ? undefined : filters.customerId,
+        fromDate: filters.fromDate ? new Date(`${filters.fromDate}T00:00:00Z`).toISOString() : undefined,
+        toDate: filters.toDate ? new Date(`${filters.toDate}T23:59:59Z`).toISOString() : undefined,
+      }),
+  });
+
+  const validate = (): boolean => {
+    const errs: Record<string, string> = {};
+    if (!formData.customerId) errs.customerId = 'Vui lòng chọn khách hàng.';
+    if (!formData.pickupAddress.trim()) errs.pickupAddress = 'Địa chỉ lấy hàng là bắt buộc.';
+    if (!formData.deliveryAddress.trim()) errs.deliveryAddress = 'Địa chỉ giao hàng là bắt buộc.';
+    if (!formData.pickupContactName.trim()) errs.pickupContactName = 'Tên người gửi là bắt buộc.';
+    if (!/^0\d{8,10}$/.test(formData.pickupContactPhone.trim())) errs.pickupContactPhone = 'SĐT lấy hàng không hợp lệ.';
+    if (!formData.deliveryContactName.trim()) errs.deliveryContactName = 'Tên người nhận là bắt buộc.';
+    if (!/^0\d{8,10}$/.test(formData.deliveryContactPhone.trim())) errs.deliveryContactPhone = 'SĐT giao hàng không hợp lệ.';
+    if (formData.totalWeightKg <= 0) errs.totalWeightKg = 'Trọng lượng hàng phải > 0 kg.';
+    if (formData.freightAmountVnd < 0) errs.freightAmountVnd = 'Cước vận chuyển không được âm.';
+    if (new Date(formData.deliveryWindowEnd).getTime() < new Date(formData.pickupWindowStart).getTime()) {
+      errs.deliveryWindowEnd = 'Giờ giao hàng phải sau hoặc bằng giờ lấy hàng.';
     }
+    setFormErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
 
+  const openCreate = () => {
+    setEditingOrder(null);
+    setFormData(createEmptyForm(customers[0]?.id || ''));
+    setFormErrors({});
+    setIsDirty(false);
+    setIsModalOpen(true);
+  };
+
+  const openEdit = (o: OrderRecord) => {
+    setEditingOrder(o);
+    setFormData({
+      customerId: o.customerId,
+      requiredVehicleType: String(o.requiredVehicleType ?? '2'),
+      pickupAddress: o.pickupAddress,
+      pickupContactName: o.pickupContactName,
+      pickupContactPhone: o.pickupContactPhone,
+      pickupWindowStart: o.pickupWindowStartUtc.slice(0, 16),
+      pickupWindowEnd: o.pickupWindowEndUtc.slice(0, 16),
+      deliveryAddress: o.deliveryAddress,
+      deliveryContactName: o.deliveryContactName,
+      deliveryContactPhone: o.deliveryContactPhone,
+      deliveryWindowStart: o.deliveryWindowStartUtc.slice(0, 16),
+      deliveryWindowEnd: o.deliveryWindowEndUtc.slice(0, 16),
+      totalWeightKg: o.totalWeightKg,
+      totalVolumeCbm: o.totalVolumeCbm,
+      freightAmountVnd: o.freightAmountVnd,
+      notes: o.notes || '',
+    });
+    setFormErrors({});
+    setIsDirty(false);
+    setIsModalOpen(true);
+  };
+
+  const requestClose = () => {
+    if (isDirty) setConfirmExitOpen(true);
+    else setIsModalOpen(false);
+  };
+
+  const handleSave = async (opts: { isDraft?: boolean; createAnother?: boolean } = {}) => {
+    if (!validate()) return;
+    setIsSaving(true);
     try {
       const payload = {
-        ...formData,
-        pickupLat: 16.068,
-        pickupLng: 108.212,
-        deliveryLat: 16.072,
-        deliveryLng: 108.227,
-        pickupWindowStartUtc: new Date(formData.pickupWindowStartUtc).toISOString(),
-        pickupWindowEndUtc: new Date(formData.pickupWindowEndUtc).toISOString(),
-        deliveryWindowStartUtc: new Date(formData.deliveryWindowStartUtc).toISOString(),
-        deliveryWindowEndUtc: new Date(formData.deliveryWindowEndUtc).toISOString(),
+        customerId: formData.customerId,
+        requiredVehicleType: Number(formData.requiredVehicleType),
+        pickupAddress: formData.pickupAddress,
+        pickupLat: 16.0752,
+        pickupLng: 108.1524,
+        pickupContactName: formData.pickupContactName,
+        pickupContactPhone: formData.pickupContactPhone,
+        pickupWindowStartUtc: new Date(formData.pickupWindowStart).toISOString(),
+        pickupWindowEndUtc: new Date(formData.pickupWindowEnd).toISOString(),
+        deliveryAddress: formData.deliveryAddress,
+        deliveryLat: 16.0682,
+        deliveryLng: 108.2124,
+        deliveryContactName: formData.deliveryContactName,
+        deliveryContactPhone: formData.deliveryContactPhone,
+        deliveryWindowStartUtc: new Date(formData.deliveryWindowStart).toISOString(),
+        deliveryWindowEndUtc: new Date(formData.deliveryWindowEnd).toISOString(),
+        totalWeightKg: Number(formData.totalWeightKg),
+        totalVolumeCbm: Number(formData.totalVolumeCbm),
+        freightAmountVnd: Number(formData.freightAmountVnd),
+        notes: formData.notes,
+        isDraft: Boolean(opts.isDraft),
+        version: editingOrder?.version,
       };
-
-      const newOrder: OrderRecord = {
-        id: `o-local-${Date.now()}`,
-        orderCode: `DH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`,
-        status: 'Draft',
-        trackingToken: `vdbus_trk_${Math.random().toString(36).substring(2, 18)}${Math.random().toString(36).substring(2, 18)}`,
-        createdAtUtc: new Date().toISOString(),
-        customer: {
-          id: formData.customerId,
-          name: 'Công ty Đối tác Gửi hàng',
-          phoneNumber: formData.pickupContactPhone,
-        },
-        ...payload,
-      };
-
-      const res = await apiClient.post<OrderRecord>('/orders', payload);
-      if (res.data?.id) {
-        newOrder.id = res.data.id;
-        newOrder.orderCode = res.data.orderCode;
+      if (editingOrder) {
+        await ordersService.updateOrder(editingOrder.id, payload, editingOrder.version);
+        addToast('Đã cập nhật đơn hàng.', 'success');
+        setIsModalOpen(false);
+      } else {
+        await ordersService.createOrder(payload);
+        addToast(opts.isDraft ? 'Đã lưu đơn nháp.' : 'Đã tạo đơn hàng mới.', 'success');
+        if (opts.createAnother) {
+          setFormData(createEmptyForm(formData.customerId));
+          setIsDirty(false);
+        } else {
+          setIsModalOpen(false);
+        }
       }
-
-      setOrders((prev) => [newOrder, ...prev]);
-      setIsCreateModalOpen(false);
-      addToast('Tạo đơn hàng mới thành công.', 'success');
-    } catch {
-      addToast('Không tạo được đơn hàng lên máy chủ. Vui lòng kiểm tra kết nối.', 'error');
+      await table.reload();
+    } catch (err: any) {
+      addToast(err?.response?.data?.message || 'Không thể lưu đơn hàng.', 'error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const handleTransitionStatus = async (orderId: string, targetStatus: string, reason?: string) => {
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setIsSaving(true);
     try {
-      await apiClient.post(`/orders/${orderId}/transition`, {
-        targetStatus,
-        reason,
-      });
-
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: targetStatus } : o))
-      );
-      if (selectedOrder && selectedOrder.id === orderId) {
-        setSelectedOrder((prev) => (prev ? { ...prev, status: targetStatus } : null));
-      }
-      addToast(`Đã chuyển đơn hàng sang trạng thái: ${orderStatusMeta[targetStatus]?.label || targetStatus}`, 'success');
-    } catch {
-      addToast('Không cập nhật được trạng thái đơn hàng trên máy chủ.', 'error');
+      await ordersService.softDelete(deleteTarget.id);
+      addToast(`Đã xóa mềm đơn ${deleteTarget.orderCode}.`, 'success');
+      setDeleteTarget(null);
+      await table.reload();
+    } catch (err: any) {
+      addToast(err?.response?.data?.message || 'Không thể xóa đơn hàng.', 'error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const openOrderDetail = (order: OrderRecord) => {
-    setSelectedOrder(order);
-    setIsDrawerOpen(true);
+  const handleBulkDelete = async () => {
+    setIsSaving(true);
+    try {
+      await ordersService.bulkDelete(table.selectedKeys);
+      addToast(`Đã xóa mềm ${table.selectedKeys.length} đơn hàng.`, 'success');
+      table.setSelectedKeys([]);
+      setBulkDeleteOpen(false);
+      await table.reload();
+    } catch (err: any) {
+      addToast(err?.response?.data?.message || 'Không thể xóa hàng loạt.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const getTimelineSteps = (currentStatus: string): TimelineStep[] => {
-    const sequence = [
-      { key: 'Draft', title: 'Tạo đơn nháp', desc: 'Đơn hàng đã được khởi tạo trong hệ thống' },
-      { key: 'PendingDispatch', title: 'Chờ điều xe', desc: 'Đơn đã xác nhận, sẵn sàng phân bổ phương tiện' },
-      { key: 'Assigned', title: 'Đã gán xe & tài xế', desc: 'Tài xế đã nhận lịch trình vận chuyển' },
-      { key: 'PickedUp', title: 'Đã lấy hàng', desc: 'Xe đã tới điểm gửi và xếp dỡ hàng thành công' },
-      { key: 'InTransit', title: 'Đang vận chuyển', desc: 'Phương tiện đang lưu thông trên hành trình' },
-      { key: 'Delivered', title: 'Đã giao hàng (ePOD)', desc: 'Người nhận ký nhận chứng từ điện tử' },
-      { key: 'Reconciled', title: 'Đã đối soát cước', desc: 'Kế toán đối soát và quyết toán cước phí' },
+  const chips: ActiveChip[] = useMemo(() => {
+    const out: ActiveChip[] = [];
+    if (table.search.trim()) out.push({ key: 'q', label: `Tìm: ${table.search}`, onRemove: () => table.setSearch('') });
+    if (table.filters.status !== 'ALL') out.push({ key: 'st', label: `Trạng thái: ${ORDER_STATUS_META[table.filters.status]?.label ?? table.filters.status}`, onRemove: () => table.updateFilter('status', 'ALL') });
+    if (table.filters.customerId !== 'ALL') {
+      const cust = customers.find((c) => c.id === table.filters.customerId);
+      out.push({ key: 'cust', label: `KH: ${cust?.name ?? '...'}`, onRemove: () => table.updateFilter('customerId', 'ALL') });
+    }
+    if (table.filters.fromDate || table.filters.toDate) {
+      out.push({ key: 'dt', label: `Ngày: ${table.filters.fromDate || '...'} → ${table.filters.toDate || '...'}`, onRemove: () => { table.updateFilter('fromDate', ''); table.updateFilter('toDate', ''); } });
+    }
+    return out;
+  }, [table, customers]);
+
+  const buildOrderTimeline = (o: OrderRecord): TimelineStep[] => {
+    const isCompleted = ['Delivered', 'PartiallyDelivered', 'Reconciled'].includes(o.status);
+    const isInTransit = ['InTransitToPickup', 'LoadingCargo', 'InTransitDelivery'].includes(o.status) || isCompleted;
+    const isAssigned = Boolean(o.tripId) || isInTransit;
+    return [
+      { title: 'Tiếp nhận đơn hàng', description: `${o.customer?.name || 'Khách hàng'} tạo đơn`, timestamp: formatDateTimeVi(o.createdAtUtc), status: 'completed' },
+      { title: 'Điều phối & Gán xe', description: o.trip ? `Xe ${o.trip.vehicle?.licensePlate} (${o.trip.driver?.fullName})` : 'Đang chờ điều độ', status: isAssigned ? 'completed' : 'current' },
+      { title: 'Vận chuyển trên tuyến', description: `${o.pickupAddress} → ${o.deliveryAddress}`, status: isCompleted ? 'completed' : isInTransit ? 'current' : 'upcoming' },
+      { title: 'Hoàn tất giao nhận (ePOD)', description: o.podRecord ? `Người nhận: ${o.podRecord.recipientName || o.podRecord.receiverName}` : 'Chờ ký nhận', timestamp: o.podRecord ? formatDateTimeVi(o.podRecord.timestampUtc || o.podRecord.deliveryTimeUtc) : undefined, status: isCompleted ? 'completed' : 'upcoming' },
     ];
-
-    const statusIndexMap: Record<string, number> = {
-      Draft: 0,
-      PendingDispatch: 1,
-      Assigned: 2,
-      PickedUp: 3,
-      InTransit: 4,
-      Delivered: 5,
-      PartiallyDelivered: 5,
-      Reconciled: 6,
-    };
-
-    const currentIdx = statusIndexMap[currentStatus] ?? -1;
-
-    return sequence.map((step, idx) => {
-      let status: 'completed' | 'current' | 'upcoming' | 'rejected' = 'upcoming';
-      if (idx < currentIdx) status = 'completed';
-      else if (idx === currentIdx) status = 'current';
-
-      return {
-        title: step.title,
-        description: step.desc,
-        status,
-      };
-    });
   };
 
   const columns: Column<OrderRecord>[] = [
     {
       key: 'orderCode',
-      header: 'Mã đơn / Khách hàng',
-      render: (val: string, row: OrderRecord) => (
-        <div>
-          <span style={{ fontWeight: 600, fontFamily: 'var(--vdbus-font-mono)', color: 'var(--vdbus-color-primary)' }}>
-            {val}
-          </span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: '2px' }}>
-            {row.customer?.name || 'Khách vãng lai'}
-          </div>
+      header: 'Mã đơn',
+      sortable: true,
+      width: 150,
+      render: (_, row) => (
+        <div className="vdbus-cell">
+          <button
+            type="button"
+            className="vdbus-cell__primary"
+            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'var(--vdbus-color-primary)', fontWeight: 600 }}
+            onClick={() => { setSelectedOrder(row); setIsDrawerOpen(true); }}
+          >
+            {row.orderCode}
+          </button>
+          <div className="vdbus-cell__muted">{formatDateTimeVi(row.createdAtUtc)}</div>
         </div>
       ),
     },
     {
-      key: 'pickupAddress',
-      header: 'Lộ trình Lấy -> Giao',
-      render: (val: string, row: OrderRecord) => (
-        <div style={{ maxWidth: '300px' }}>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
-            <strong>Lấy:</strong> {val}
-          </div>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-primary)', marginTop: '4px' }}>
-            <strong>Giao:</strong> {row.deliveryAddress}
-          </div>
+      key: 'customer',
+      header: 'Khách hàng',
+      sortable: true,
+      csvValue: (_, row) => row.customer?.name || '',
+      render: (_, row) => (
+        <div className="vdbus-cell">
+          <div className="vdbus-cell__primary">{row.customer?.name || 'Khách hàng B2B'}</div>
+          <div className="vdbus-cell__muted">{row.pickupContactPhone}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'route',
+      header: 'Tuyến Lấy → Giao',
+      csvValue: (_, row) => `${row.pickupAddress} -> ${row.deliveryAddress}`,
+      render: (_, row) => (
+        <div className="vdbus-cell">
+          <div className="vdbus-cell__sub">{row.pickupAddress}</div>
+          <div className="vdbus-cell__muted">→ {row.deliveryAddress}</div>
         </div>
       ),
     },
     {
       key: 'totalWeightKg',
-      header: 'Tải trọng / Khối lượng',
+      header: 'Tải trọng / Thể tích',
+      sortable: true,
       isNumeric: true,
-      render: (val: number, row: OrderRecord) => (
-        <div>
-          <span style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{(val / 1000).toFixed(1)} tấn</span>
-          <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)' }}>
-            {row.totalVolumeCbm} m³
-          </div>
+      render: (_, row) => (
+        <div className="vdbus-cell">
+          <strong className="vdbus-cell__primary">{formatWeightTons(row.totalWeightKg)}</strong>
+          <div className="vdbus-cell__muted">{formatNumberVi(row.totalVolumeCbm, 1)} m³</div>
         </div>
       ),
     },
     {
       key: 'freightAmountVnd',
       header: 'Cước vận chuyển',
+      sortable: true,
       isNumeric: true,
-      render: (val: number) => (
-        <span style={{ fontFamily: 'var(--vdbus-font-mono)', fontWeight: 500 }}>
-          {formatCurrencyVnd(val)}
-        </span>
-      ),
-    },
-    {
-      key: 'trip',
-      header: 'Xe & Tài xế',
-      render: (_: any, row: OrderRecord) => (
-        row.trip?.vehicle ? (
-          <div>
-            <span style={{ fontFamily: 'var(--vdbus-font-mono)', fontWeight: 600 }}>
-              {row.trip.vehicle.licensePlate}
-            </span>
-            <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)' }}>
-              {row.trip.driver?.fullName || 'Tài xế'}
-            </div>
-          </div>
-        ) : (
-          <span style={{ color: 'var(--vdbus-color-text-muted)', fontStyle: 'italic' }}>Chưa điều xe</span>
-        )
-      ),
+      render: (val) => <strong className="vdbus-cell__primary">{formatVnd(val)}</strong>,
     },
     {
       key: 'status',
       header: 'Trạng thái',
-      render: (val: string) => {
-        const meta = orderStatusMeta[val] || { label: val, variant: 'neutral' };
+      sortable: true,
+      align: 'center',
+      render: (val) => {
+        const meta = ORDER_STATUS_META[val] || { label: val, variant: 'neutral' as const };
         return <Badge variant={meta.variant}>{meta.label}</Badge>;
       },
     },
     {
-      key: 'id',
+      key: 'actions',
       header: 'Thao tác',
-      render: (_: string, row: OrderRecord) => (
-        <Button variant="ghost" size="sm" onClick={() => openOrderDetail(row)}>
-          Chi tiết
-        </Button>
+      align: 'right',
+      width: 140,
+      render: (_, row) => (
+        <div style={{ display: 'inline-flex', gap: '4px' }}>
+          <Button variant="outline" size="sm" onClick={() => { setSelectedOrder(row); setIsDrawerOpen(true); }}>
+            Chi tiết
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => openEdit(row)} title="Sửa đơn"><IconEdit size={14} /></Button>
+          <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(row)} title="Xóa mềm"><IconTrash size={14} /></Button>
+        </div>
       ),
     },
   ];
 
   return (
-    <div>
+    <div className="vdbus-page">
       <PageHeader
-        title="Quản lý Đơn hàng"
-        subtitle="Giám sát hành trình, chuyển tiếp trạng thái và kiểm soát chứng từ giao nhận điện tử"
-        breadcrumbs={[{ label: 'Vận hành' }, { label: 'Đơn hàng' }]}
+        title="Quản lý Đơn hàng Vận tải"
+        subtitle="Theo dõi vòng đời đơn hàng, trọng tải, cửa sổ lấy/giao và chứng từ giao nhận"
+        badge={<Badge variant="info">{formatIntVi(table.totalCount)} Đơn hàng</Badge>}
         actions={
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <Button variant="outline" size="sm" onClick={fetchOrders} disabled={isLoading}>
+          <div className="vdbus-toolbar__actions">
+            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+              <IconUpload size={14} /> Nhập CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={table.reload}>
               <IconRefresh size={14} /> Làm mới
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setIsCreateModalOpen(true)}>
+            <Button variant="primary" size="sm" onClick={openCreate}>
               <IconPlus size={14} /> Tạo đơn hàng
             </Button>
           </div>
         }
       />
 
-      <div style={{ marginBottom: '16px', display: 'flex', gap: '12px', alignItems: 'center' }}>
-        <div style={{ width: '320px' }}>
+      <div className="vdbus-toolbar">
+        <div className="vdbus-toolbar__search">
           <Input
-            placeholder="Tìm mã đơn, địa chỉ lấy/giao, khách hàng..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Tìm theo mã đơn, khách hàng, địa chỉ, SĐT (không cần dấu)..."
+            value={table.search}
+            onChange={(e) => table.setSearch(e.target.value)}
             prefixElement={<IconSearch size={14} />}
             size="sm"
           />
         </div>
-        <div style={{ width: '200px' }}>
+        <div className="vdbus-toolbar__filter">
           <Select
             size="sm"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            value={table.filters.status}
+            onChange={(e) => table.updateFilter('status', e.target.value)}
             options={[
               { value: 'ALL', label: 'Tất cả trạng thái' },
-              { value: 'Draft', label: 'Nháp' },
-              { value: 'PendingDispatch', label: 'Chờ điều xe' },
-              { value: 'Assigned', label: 'Đã gán xe' },
-              { value: 'InTransit', label: 'Đang vận chuyển' },
-              { value: 'Delivered', label: 'Đã giao hàng' },
-              { value: 'Reconciled', label: 'Đã đối soát' },
-              { value: 'Cancelled', label: 'Đã hủy' },
+              ...Object.entries(ORDER_STATUS_META).map(([k, v]) => ({ value: k, label: v.label })),
             ]}
           />
         </div>
+        <div className="vdbus-toolbar__filter">
+          <Select
+            size="sm"
+            value={table.filters.customerId}
+            onChange={(e) => table.updateFilter('customerId', e.target.value)}
+            options={[
+              { value: 'ALL', label: 'Tất cả khách hàng' },
+              ...customers.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+          />
+        </div>
+        <Input type="date" size="sm" value={table.filters.fromDate} onChange={(e) => table.updateFilter('fromDate', e.target.value)} aria-label="Từ ngày" />
+        <Input type="date" size="sm" value={table.filters.toDate} onChange={(e) => table.updateFilter('toDate', e.target.value)} aria-label="Đến ngày" />
       </div>
 
+      <SavedViewsBar
+        chips={chips}
+        savedViews={table.savedViews}
+        onResetAll={table.resetAll}
+        onSaveView={table.saveCurrentView}
+        onApplyView={table.applySavedView}
+        onDeleteView={table.deleteSavedView}
+      />
+
       <DataTable
-        data={filteredOrders}
+        data={table.items}
         columns={columns}
         rowKey={(o) => o.id}
-        isLoading={isLoading}
+        isLoading={table.isLoading}
+        isError={Boolean(table.error)}
+        errorMessage={table.error ?? undefined}
+        onRetry={table.reload}
+        sortRules={table.sortRules}
+        onSortMulti={table.setSortRules}
+        selectedRowKeys={table.selectedKeys}
+        onSelectRow={(k, checked) =>
+          table.setSelectedKeys((prev) => (checked ? [...prev, k] : prev.filter((x) => x !== k)))
+        }
+        onSelectAll={(checked) =>
+          table.setSelectedKeys(checked ? table.items.map((x) => x.id) : [])
+        }
+        bulkActions={
+          <Button variant="danger" size="sm" onClick={() => setBulkDeleteOpen(true)}>
+            <IconTrash size={13} /> Xóa đã chọn
+          </Button>
+        }
+        columnStorageKey="orders_table"
+        csvFileName="danh_sach_don_hang.csv"
+        excelFileName="danh_sach_don_hang.xls"
+        exportAllData={async () => {
+          const all = await ordersService.getPaged({ page: 1, pageSize: 100, search: table.search });
+          return all.items ?? [];
+        }}
         pagination={{
-          pageIndex: 1,
-          pageSize: 10,
-          totalItems: filteredOrders.length,
-          onPageChange: () => {},
+          pageIndex: table.page,
+          pageSize: table.pageSize,
+          totalItems: table.totalCount,
+          onPageChange: table.setPage,
+          onPageSizeChange: table.setPageSize,
         }}
       />
 
-      {/* Drawer Chi Tiết Đơn Hàng */}
       <Drawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
-        title={selectedOrder ? `Chi tiết đơn ${selectedOrder.orderCode}` : 'Chi tiết đơn'}
-        width={560}
+        title={selectedOrder ? `Chi tiết Đơn hàng: ${selectedOrder.orderCode}` : 'Chi tiết Đơn hàng'}
+        width="540px"
       >
         {selectedOrder && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {/* Header info */}
-            <div style={{ padding: '12px', background: 'var(--vdbus-color-bg-subtle)', borderRadius: '6px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontWeight: 600, color: 'var(--vdbus-color-text-primary)' }}>
-                  {selectedOrder.customer?.name}
-                </span>
-                <Badge variant={orderStatusMeta[selectedOrder.status]?.variant || 'neutral'}>
-                  {orderStatusMeta[selectedOrder.status]?.label || selectedOrder.status}
-                </Badge>
+          <div className="vdbus-form-stack">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div className="vdbus-cell__muted">Khách hàng</div>
+                <strong>{selectedOrder.customer?.name || 'Khách hàng B2B'}</strong>
               </div>
-              <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                <div>Trọng lượng: {(selectedOrder.totalWeightKg / 1000).toFixed(1)} tấn</div>
-                <div>Thể tích: {selectedOrder.totalVolumeCbm} m³</div>
-                <div>Cước cước: {formatCurrencyVnd(selectedOrder.freightAmountVnd)}</div>
-                <div>Mã tra cứu: <span style={{ fontFamily: 'var(--vdbus-font-mono)' }}>{selectedOrder.trackingToken.slice(0, 16)}...</span></div>
-              </div>
+              <Badge variant={ORDER_STATUS_META[selectedOrder.status]?.variant || 'neutral'}>
+                {ORDER_STATUS_META[selectedOrder.status]?.label || selectedOrder.status}
+              </Badge>
             </div>
-
-            {/* Quick Actions for State Machine Transition */}
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {selectedOrder.status === 'Draft' && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => handleTransitionStatus(selectedOrder.id, 'PendingDispatch')}
-                >
-                  Xác nhận chuyển chờ điều xe
-                </Button>
-              )}
-              {selectedOrder.status === 'PendingDispatch' && (
-                <Badge variant="warning">Đang nằm trong hàng đợi điều phối xe</Badge>
-              )}
-              {selectedOrder.status === 'Assigned' && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => handleTransitionStatus(selectedOrder.id, 'PickedUp')}
-                >
-                  Xác nhận đã lấy hàng (Bắt đầu)
-                </Button>
-              )}
-              {selectedOrder.status === 'PickedUp' && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => handleTransitionStatus(selectedOrder.id, 'InTransit')}
-                >
-                  Bắt đầu vận chuyển đường dài
-                </Button>
-              )}
-              {selectedOrder.status !== 'Delivered' && selectedOrder.status !== 'Reconciled' && selectedOrder.status !== 'Cancelled' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleTransitionStatus(selectedOrder.id, 'Cancelled', 'Khách hàng yêu cầu hủy đơn')}
-                >
-                  Hủy đơn hàng
-                </Button>
-              )}
-            </div>
-
-            {/* Timeline Vòng Đời Đơn Hàng */}
             <div>
-              <h4 style={{ margin: '0 0 12px 0', fontSize: 'var(--vdbus-font-size-base)', fontWeight: 600 }}>
-                Tiến trình vòng đời vận chuyển
-              </h4>
-              <Timeline steps={getTimelineSteps(selectedOrder.status)} />
-            </div>
-
-            {/* Thông tin lộ trình lấy / giao */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <h4 style={{ margin: 0, fontSize: 'var(--vdbus-font-size-base)', fontWeight: 600 }}>
-                Thông tin điểm lấy & giao hàng
-              </h4>
-              <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
-                <div style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-primary)' }}>
-                  Điểm lấy hàng (Pickup)
-                </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-sm)', marginTop: '4px' }}>
-                  {selectedOrder.pickupAddress}
-                </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginTop: '2px' }}>
-                  Liên hệ: {selectedOrder.pickupContactName} - {selectedOrder.pickupContactPhone}
-                </div>
-              </div>
-
-              <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
-                <div style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', color: 'var(--vdbus-color-success-text)' }}>
-                  Điểm giao hàng (Delivery)
-                </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-sm)', marginTop: '4px' }}>
-                  {selectedOrder.deliveryAddress}
-                </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginTop: '2px' }}>
-                  Liên hệ: {selectedOrder.deliveryContactName} - {selectedOrder.deliveryContactPhone}
-                </div>
+              <strong>Tiến trình vận chuyển</strong>
+              <div style={{ marginTop: '8px' }}>
+                <Timeline steps={buildOrderTimeline(selectedOrder)} />
               </div>
             </div>
-
-            {/* Chứng từ giao hàng điện tử ePOD nếu đã giao */}
-            {selectedOrder.podRecord && (
-              <div style={{ padding: '12px', background: 'var(--vdbus-color-bg-hover)', borderRadius: '6px', border: '1px solid var(--vdbus-color-border-subtle)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)' }}>Chứng chỉ giao hàng điện tử (ePOD)</span>
-                  <Badge variant="success">Toàn vẹn</Badge>
-                </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-secondary)', marginTop: '6px' }}>
-                  Người nhận: <strong>{selectedOrder.podRecord.receiverName}</strong>
-                </div>
-                <div style={{ fontSize: 'var(--vdbus-font-size-xs)', color: 'var(--vdbus-color-text-muted)', marginTop: '2px' }}>
-                  Thời gian: {new Date(selectedOrder.podRecord.deliveryTimeUtc).toLocaleString('vi-VN')}
-                </div>
-                <div style={{ marginTop: '8px', fontSize: 'var(--vdbus-font-size-xs)', fontFamily: 'var(--vdbus-font-mono)', background: 'var(--vdbus-color-bg-surface)', padding: '6px', borderRadius: '4px', wordBreak: 'break-all' }}>
-                  Mã băm SHA-256: {selectedOrder.podRecord.hashSha256}
-                </div>
-              </div>
-            )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--vdbus-space-3)', fontSize: 'var(--vdbus-font-size-sm)' }}>
+              <div><div className="vdbus-cell__muted">Trọng lượng</div><strong>{formatWeightTons(selectedOrder.totalWeightKg)}</strong></div>
+              <div><div className="vdbus-cell__muted">Cước vận chuyển</div><strong>{formatVnd(selectedOrder.freightAmountVnd)}</strong></div>
+            </div>
+            <div className="vdbus-cell__muted" style={{ wordBreak: 'break-all' }}>
+              Token tra cứu chủ hàng: <code>{selectedOrder.trackingToken}</code>
+            </div>
           </div>
         )}
       </Drawer>
 
-      {/* Modal Tạo Đơn Hàng Mới */}
       <Modal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        title="Tạo đơn hàng vận chuyển mới"
+        isOpen={isModalOpen}
+        onClose={requestClose}
+        title={editingOrder ? `Cập nhật Đơn ${editingOrder.orderCode}` : 'Tạo Đơn hàng Vận chuyển mới'}
         size="lg"
         footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', width: '100%' }}>
-            <Button variant="outline" onClick={() => setIsCreateModalOpen(false)}>
-              Hủy
+          <>
+            <Button variant="outline" size="sm" onClick={requestClose}>Hủy</Button>
+            {!editingOrder && (
+              <>
+                <Button variant="outline" size="sm" isLoading={isSaving} onClick={() => handleSave({ isDraft: true })}>
+                  Lưu nháp
+                </Button>
+                <Button variant="secondary" size="sm" isLoading={isSaving} onClick={() => handleSave({ createAnother: true })}>
+                  Lưu và tạo tiếp
+                </Button>
+              </>
+            )}
+            <Button variant="primary" size="sm" isLoading={isSaving} onClick={() => handleSave()}>
+              {editingOrder ? 'Cập nhật đơn' : 'Phát hành đơn hàng'}
             </Button>
-            <Button variant="primary" onClick={handleCreateOrder}>
-              Tạo đơn (Trạng thái Nháp)
-            </Button>
-          </div>
+          </>
         }
       >
-        <form onSubmit={handleCreateOrder} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <FormField label="Khách hàng gửi hàng" required>
-            <Select
-              value={formData.customerId}
-              onChange={(e) => setFormData({ ...formData, customerId: e.target.value })}
-              options={[
-                { value: 'c1111111-1111-1111-1111-111111111111', label: 'Vinamilk Chi nhánh ĐN (MST: 0300588569)' },
-                { value: 'c2222222-2222-2222-2222-222222222222', label: 'Thép Hòa Phát Dung Quất (MST: 0102774390)' },
-                { value: 'c3333333-3333-3333-3333-333333333333', label: 'May Mặc Dệt Kim Viễn Đông (MST: 0401889922)' },
-              ]}
-            />
-          </FormField>
-
-          {/* Lấy hàng */}
-          <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
-            <span style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', display: 'block', marginBottom: '8px' }}>
-              Thông tin điểm lấy hàng (Pickup)
-            </span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <FormField label="Địa chỉ lấy hàng" required>
-                <Input
-                  value={formData.pickupAddress}
-                  onChange={(e) => setFormData({ ...formData, pickupAddress: e.target.value })}
-                  placeholder="VD: Cổng 2, KCN Hòa Khánh, Liên Chiểu, TP. Đà Nẵng"
-                />
-              </FormField>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <FormField label="Đầu mối giao hàng" required>
-                  <Input
-                    value={formData.pickupContactName}
-                    onChange={(e) => setFormData({ ...formData, pickupContactName: e.target.value })}
-                    placeholder="VD: Nguyễn Văn A (Thủ kho)"
-                  />
-                </FormField>
-                <FormField label="Số điện thoại đầu mối" required>
-                  <Input
-                    value={formData.pickupContactPhone}
-                    onChange={(e) => setFormData({ ...formData, pickupContactPhone: e.target.value })}
-                    placeholder="VD: 0905111222"
-                  />
-                </FormField>
-              </div>
-            </div>
-          </div>
-
-          {/* Giao hàng */}
-          <div style={{ padding: '10px', border: '1px solid var(--vdbus-color-border-subtle)', borderRadius: '6px' }}>
-            <span style={{ fontWeight: 600, fontSize: 'var(--vdbus-font-size-sm)', display: 'block', marginBottom: '8px' }}>
-              Thông tin điểm giao hàng (Delivery)
-            </span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <FormField label="Địa chỉ giao nhận" required>
-                <Input
-                  value={formData.deliveryAddress}
-                  onChange={(e) => setFormData({ ...formData, deliveryAddress: e.target.value })}
-                  placeholder="VD: 255 Hùng Vương, P. Vĩnh Trung, Thanh Khê, Đà Nẵng"
-                />
-              </FormField>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <FormField label="Người nhận hàng" required>
-                  <Input
-                    value={formData.deliveryContactName}
-                    onChange={(e) => setFormData({ ...formData, deliveryContactName: e.target.value })}
-                    placeholder="VD: Lê Thị B (Bộ phận nhận hàng)"
-                  />
-                </FormField>
-                <FormField label="Số điện thoại người nhận" required>
-                  <Input
-                    value={formData.deliveryContactPhone}
-                    onChange={(e) => setFormData({ ...formData, deliveryContactPhone: e.target.value })}
-                    placeholder="VD: 0905333444"
-                  />
-                </FormField>
-              </div>
-            </div>
-          </div>
-
-          {/* Hàng hóa & Cước */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-            <FormField label="Tổng trọng lượng (Kg)" required>
-              <Input
-                type="number"
-                value={formData.totalWeightKg}
-                onChange={(e) => setFormData({ ...formData, totalWeightKg: Number(e.target.value) || 0 })}
+        <div className="vdbus-form-stack">
+          <div className="vdbus-form-row">
+            <FormField label="Khách hàng" required error={formErrors.customerId}>
+              <Select
+                value={formData.customerId}
+                onChange={(e) => { setFormData({ ...formData, customerId: e.target.value }); setIsDirty(true); }}
+                options={customers.map((c) => ({ value: c.id, label: c.name }))}
               />
             </FormField>
-            <FormField label="Thể tích (m³)" required>
-              <Input
-                type="number"
-                value={formData.totalVolumeCbm}
-                onChange={(e) => setFormData({ ...formData, totalVolumeCbm: Number(e.target.value) || 0 })}
-              />
-            </FormField>
-            <FormField label="Cước cước phí (VND)" required>
-              <Input
-                type="number"
-                value={formData.freightAmountVnd}
-                onChange={(e) => setFormData({ ...formData, freightAmountVnd: Number(e.target.value) || 0 })}
+            <FormField label="Loại xe yêu cầu" required>
+              <Select
+                value={formData.requiredVehicleType}
+                onChange={(e) => { setFormData({ ...formData, requiredVehicleType: e.target.value }); setIsDirty(true); }}
+                options={[
+                  { value: '1', label: 'Tải nhẹ (<2,5 t)' },
+                  { value: '2', label: 'Tải trung (2,5–8 t)' },
+                  { value: '3', label: 'Tải nặng (>8 t)' },
+                  { value: '4', label: 'Xe đông lạnh' },
+                  { value: '5', label: 'Xe Container' },
+                ]}
               />
             </FormField>
           </div>
-        </form>
+          <div className="vdbus-form-row">
+            <FormField label="Địa chỉ lấy hàng" required error={formErrors.pickupAddress}>
+              <Input value={formData.pickupAddress} onChange={(e) => { setFormData({ ...formData, pickupAddress: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+            <FormField label="Địa chỉ giao hàng" required error={formErrors.deliveryAddress}>
+              <Input value={formData.deliveryAddress} onChange={(e) => { setFormData({ ...formData, deliveryAddress: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+          </div>
+          <div className="vdbus-form-row">
+            <FormField label="Người liên hệ lấy hàng" required error={formErrors.pickupContactName}>
+              <Input value={formData.pickupContactName} onChange={(e) => { setFormData({ ...formData, pickupContactName: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+            <FormField label="SĐT lấy hàng" required error={formErrors.pickupContactPhone}>
+              <Input value={formData.pickupContactPhone} onChange={(e) => { setFormData({ ...formData, pickupContactPhone: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+          </div>
+          <div className="vdbus-form-row">
+            <FormField label="Người nhận hàng" required error={formErrors.deliveryContactName}>
+              <Input value={formData.deliveryContactName} onChange={(e) => { setFormData({ ...formData, deliveryContactName: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+            <FormField label="SĐT người nhận" required error={formErrors.deliveryContactPhone}>
+              <Input value={formData.deliveryContactPhone} onChange={(e) => { setFormData({ ...formData, deliveryContactPhone: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+          </div>
+          <div className="vdbus-form-row">
+            <FormField label="Giờ lấy hàng từ" required>
+              <Input type="datetime-local" value={formData.pickupWindowStart} onChange={(e) => { setFormData({ ...formData, pickupWindowStart: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+            <FormField label="Hạn giao hàng" required error={formErrors.deliveryWindowEnd}>
+              <Input type="datetime-local" value={formData.deliveryWindowEnd} onChange={(e) => { setFormData({ ...formData, deliveryWindowEnd: e.target.value }); setIsDirty(true); }} />
+            </FormField>
+          </div>
+          <div className="vdbus-form-row">
+            <FormField label="Trọng lượng (kg)" required error={formErrors.totalWeightKg}>
+              <Input type="number" value={String(formData.totalWeightKg)} onChange={(e) => { setFormData({ ...formData, totalWeightKg: Number(e.target.value) }); setIsDirty(true); }} />
+            </FormField>
+            <FormField label="Cước vận chuyển (VND)" required error={formErrors.freightAmountVnd}>
+              <Input type="number" value={String(formData.freightAmountVnd)} onChange={(e) => { setFormData({ ...formData, freightAmountVnd: Number(e.target.value) }); setIsDirty(true); }} />
+            </FormField>
+          </div>
+        </div>
       </Modal>
+
+      <ConfirmModal
+        isOpen={confirmExitOpen}
+        title="Xác nhận thoát biểu mẫu"
+        message="Bạn có thay đổi chưa lưu. Đóng biểu mẫu đơn hàng?"
+        confirmLabel="Đóng không lưu"
+        onConfirm={() => { setConfirmExitOpen(false); setIsModalOpen(false); }}
+        onCancel={() => setConfirmExitOpen(false)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Xóa mềm đơn hàng"
+        message={`Xác nhận xóa mềm đơn "${deleteTarget?.orderCode}"?`}
+        confirmLabel="Xóa mềm"
+        isSubmitting={isSaving}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmModal
+        isOpen={bulkDeleteOpen}
+        title="Xóa mềm hàng loạt"
+        message={`Xác nhận xóa mềm ${table.selectedKeys.length} đơn hàng đã chọn?`}
+        confirmLabel={`Xóa ${table.selectedKeys.length} đơn`}
+        isSubmitting={isSaving}
+        onConfirm={handleBulkDelete}
+        onCancel={() => setBulkDeleteOpen(false)}
+      />
+
+      <ImportCsvModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Nhập danh sách Đơn hàng từ CSV"
+        templateFileName="mau_don_hang.csv"
+        templateHeaders={['DiemLayHang', 'DiemGiaoHang', 'LienHeLay', 'SdtLay', 'LienHeGiao', 'SdtGiao', 'TaiTrongKg', 'CuocVnd']}
+        sampleRow={['KCN Hòa Khánh Đà Nẵng', 'KKT Dung Quất Quảng Ngãi', 'Anh Hùng', '0905123456', 'Anh Trọng', '0912345678', '6500', '8500000']}
+        parseRow={(cells, rowIndex) => {
+          const weight = Number(cells[6] || 0);
+          const error = !cells[0] ? 'Thiếu điểm lấy' : !cells[1] ? 'Thiếu điểm giao' : weight <= 0 ? 'Trọng lượng <= 0' : undefined;
+          return {
+            rowIndex,
+            error,
+            data: {
+              customerId: customers[0]?.id || '',
+              requiredVehicleType: 2,
+              pickupAddress: cells[0] || '',
+              deliveryAddress: cells[1] || '',
+              pickupContactName: cells[2] || 'Thủ kho gửi',
+              pickupContactPhone: cells[3] || '0905123456',
+              deliveryContactName: cells[4] || 'Thủ kho nhận',
+              deliveryContactPhone: cells[5] || '0912345678',
+              pickupWindowStartUtc: new Date().toISOString(),
+              pickupWindowEndUtc: new Date(Date.now() + 3 * 3600000).toISOString(),
+              deliveryWindowStartUtc: new Date(Date.now() + 4 * 3600000).toISOString(),
+              deliveryWindowEndUtc: new Date(Date.now() + 8 * 3600000).toISOString(),
+              totalWeightKg: weight,
+              totalVolumeCbm: Math.round(weight / 350),
+              freightAmountVnd: Number(cells[7] || 0),
+            },
+          };
+        }}
+        onCommit={async (validRows) => {
+          await ordersService.importRows(validRows, false);
+          addToast(`Đã nhập ${validRows.length} đơn hàng.`, 'success');
+          await table.reload();
+        }}
+      />
     </div>
   );
 };

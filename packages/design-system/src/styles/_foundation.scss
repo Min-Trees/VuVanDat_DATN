@@ -7,15 +7,15 @@
 // 1. BREAKPOINTS
 // ----------------------------------------------------------------------------
 $breakpoint-sm: 576px; // Phone landscape
-$breakpoint-md: 768px; // Tablet portrait
-$breakpoint-lg: 1024px; // Tablet landscape / small desktop
+$breakpoint-md: 760px; // Tablet portrait (an sidebar)
+$breakpoint-lg: 1100px; // Desktop collapse single-col
 $breakpoint-xl: 1280px; // Desktop
 $breakpoint-2xl: 1536px; // Large desktop
 
 // ----------------------------------------------------------------------------
 // 2. LAYOUT CONSTANTS
 // ----------------------------------------------------------------------------
-$sidebar-width: 256px;
+$sidebar-width: 220px;
 $sidebar-width-collapsed: 60px;
 $header-height: 52px;
 $control-min-height: 32px;
@@ -98,7 +98,7 @@ $duration-slow: 240ms;
 @mixin surface-card {
   background-color: var(--vdbus-color-bg-surface);
   border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
-  border-radius: var(--vdbus-radius-md);
+  border-radius: var(--vdbus-radius-card);
   box-shadow: var(--vdbus-shadow-sm);
 }
 

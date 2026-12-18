@@ -20,6 +20,8 @@ import {
   type HosFleetOverviewDto,
   type DetentionRecordDto,
 } from '../services/apiService';
+import { safetyService } from '../services/apiService.modules';
+import { formatDateTimeVi } from '../utils/vnFormat';
 
 /** Mức cảnh báo HOS suy ra từ số phút lái liên tục còn lại. */
 type HosAlertLevel = 'Normal' | 'Warning30Min' | 'Critical15Min' | 'Violation';
@@ -86,21 +88,13 @@ function toHosItem(dto: HosFleetOverviewDto): DriverHosItem {
 
 /** Chuyển dữ liệu detention từ backend về model hiển thị của trang. */
 function toDetentionItem(dto: DetentionRecordDto): DetentionItem {
-  const formatDate = (value: string | null) => {
-    if (!value) return '';
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return value;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
-
   return {
     id: dto.id,
     geofenceName: dto.geofence?.name ?? '—',
     vehiclePlate: dto.vehicle?.licensePlate ?? '—',
     customerName: dto.customer?.name ?? '—',
-    arrivedAt: formatDate(dto.arrivedAtUtc),
-    departedAt: dto.departedAtUtc ? formatDate(dto.departedAtUtc) : undefined,
+    arrivedAt: formatDateTimeVi(dto.arrivedAtUtc),
+    departedAt: dto.departedAtUtc ? formatDateTimeVi(dto.departedAtUtc) : undefined,
     freeTimeMinutes: dto.freeTimeMinutes,
     detentionMinutes: dto.detentionMinutes,
     detentionFeeVnd: dto.detentionFeeVnd,
@@ -171,11 +165,29 @@ export const HosDetentionPage: React.FC = () => {
     });
   }, [detentionRecords, detentionSearch, detentionStatusFilter]);
 
-  const handleSendRestReminder = (driverName: string) => {
-    toast.addToast(
-      `Đã gửi tín hiệu nhắc nhở dừng nghỉ an toàn tới buồng lái tài xế ${driverName}.`,
-      'success'
-    );
+  const handleSendRestReminder = async (driver: DriverHosItem) => {
+    try {
+      await safetyService.createAlert({
+        category: 'HOS',
+        severity: 2,
+        licensePlate: driver.vehiclePlate,
+        driverId: driver.id,
+        driverName: driver.driverName,
+        title: `Nhắc nhở dừng nghỉ HOS — ${driver.driverName}`,
+        message: `Điều phối nhắc nhở tài xế ${driver.driverName} (${driver.vehiclePlate}) dừng nghỉ đúng quy định.`,
+        occurredAtUtc: new Date().toISOString(),
+        requiresDispatch: true,
+      });
+      toast.addToast(
+        `Đã gửi tín hiệu nhắc nhở dừng nghỉ an toàn tới buồng lái tài xế ${driver.driverName}.`,
+        'success'
+      );
+    } catch (err: any) {
+      toast.addToast(
+        err?.response?.data?.message || 'Không thể gửi thông báo nhắc nghỉ.',
+        'error'
+      );
+    }
   };
 
   const handleExportSettlement = (recordId: string) => {
@@ -358,7 +370,7 @@ export const HosDetentionPage: React.FC = () => {
         <Button
           size="sm"
           variant={row.alertLevel === 'Normal' ? 'ghost' : 'outline'}
-          onClick={() => handleSendRestReminder(row.driverName)}
+          onClick={() => handleSendRestReminder(row)}
         >
           Nhắc nghỉ ngơi
         </Button>

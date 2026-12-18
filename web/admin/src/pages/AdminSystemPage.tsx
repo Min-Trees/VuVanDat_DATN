@@ -32,6 +32,7 @@ import {
   type TenantSummary,
 } from '../services/apiService.modules';
 import { useDataTable } from '../hooks/useDataTable';
+import { useAuth } from '../auth/AuthContext';
 import '../styles/Page.scss';
 
 const WORKFLOW_STATUS: Record<number, { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'error' }> = {
@@ -73,6 +74,7 @@ const INTEGRATION_STATUS: Record<number, { label: string; variant: 'neutral' | '
 export const AdminSystemPage: React.FC = () => {
   const { t, formatNumber, formatCurrencyVnd, formatDate } = useI18n();
   const { addToast } = useToast();
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('org-units');
 
   const [orgUnits, setOrgUnits] = useState<OrganizationUnit[]>([]);
@@ -186,8 +188,8 @@ export const AdminSystemPage: React.FC = () => {
         parentName: '',
         address: formAddress,
         province: formProvince,
-        managerUserId: '00000000-0000-0000-0000-000000000000',
-        managerName: formManagerName,
+        managerUserId: user?.id ?? '',
+        managerName: formManagerName || user?.fullName || '',
         managerPhone: formManagerPhone,
         headcount: Number(formHeadcount || 0),
         isActive: true,
@@ -207,7 +209,7 @@ export const AdminSystemPage: React.FC = () => {
     try {
       await adminService.decideApprovalRequest(requestId, {
         approve,
-        decidedByUserId: '00000000-0000-0000-0000-000000000000',
+        decidedByUserId: user?.id ?? '',
         note: approve ? t('admin.approved') : t('admin.rejected'),
       });
       addToast(t('common.success'), 'success');
@@ -224,8 +226,8 @@ export const AdminSystemPage: React.FC = () => {
         body: t('admin.notificationSampleBody'),
         channel: 1,
         status: 1,
-        recipientUserId: '00000000-0000-0000-0000-000000000000',
-        recipientAddress: 'admin@vdbus.vn',
+        recipientUserId: user?.id ?? '',
+        recipientAddress: user?.email ?? 'admin@vdbus.vn',
         category: 'System',
         priority: 2,
       });

@@ -346,9 +346,169 @@
 }
 
 // --------------------------------------------------------------------------
+// TransOps Step 3 Layouts & Executive Dashboard Helpers
+// --------------------------------------------------------------------------
+.vdbus-kpi-grid--5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--vdbus-space-3);
+}
+
+.vdbus-kpi--clickable {
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: border-color $duration-fast ease, transform $duration-fast ease;
+
+  &:hover {
+    border-color: var(--vdbus-color-primary);
+    transform: translateY(-1px);
+  }
+}
+
+.vdbus-kpi__delta {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--vdbus-font-size-2xs);
+  font-weight: var(--vdbus-font-weight-semibold);
+  padding: 2px 6px;
+  border-radius: var(--vdbus-radius-full);
+
+  &--up {
+    color: var(--vdbus-color-success-text);
+    background-color: var(--vdbus-color-success-bg);
+  }
+
+  &--down {
+    color: var(--vdbus-color-error-text);
+    background-color: var(--vdbus-color-error-bg);
+  }
+}
+
+.vdbus-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vdbus-space-4);
+}
+
+.vdbus-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--vdbus-space-4);
+}
+
+.vdbus-dispatch-3col {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr) 390px;
+  gap: var(--vdbus-space-4);
+  align-items: stretch;
+  min-height: 600px;
+}
+
+.vdbus-bar-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 150px;
+  padding-top: var(--vdbus-space-3);
+}
+
+.vdbus-bar-chart__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.vdbus-bar-chart__bar {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background-color: var(--vdbus-color-primary-border);
+  min-height: 4px;
+  transition: height $duration-fast ease;
+
+  &--today {
+    background-color: var(--vdbus-color-primary);
+  }
+}
+
+.vdbus-bar-chart__label {
+  font-size: 10px;
+  color: var(--vdbus-color-text-muted);
+}
+
+.vdbus-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+
+  &--error {
+    background-color: var(--vdbus-color-error-text);
+  }
+
+  &--warning {
+    background-color: var(--vdbus-color-amber);
+  }
+
+  &--info {
+    background-color: var(--vdbus-color-primary);
+  }
+
+  &--success {
+    background-color: var(--vdbus-color-success-text);
+  }
+}
+
+.vdbus-aging-bar {
+  display: flex;
+  height: 14px;
+  border-radius: var(--vdbus-radius-full);
+  overflow: hidden;
+  background-color: var(--vdbus-color-bg-subtle);
+  gap: 2px;
+
+  &__tier-current {
+    background-color: var(--vdbus-color-success-text);
+  }
+
+  &__tier-30 {
+    background-color: var(--vdbus-color-primary);
+  }
+
+  &__tier-60 {
+    background-color: var(--vdbus-color-amber);
+  }
+
+  &__tier-over {
+    background-color: var(--vdbus-color-error-text);
+  }
+}
+
+.vdbus-stepper-6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--vdbus-space-2);
+}
+
+// --------------------------------------------------------------------------
 // Responsive
 // --------------------------------------------------------------------------
 @include down($breakpoint-lg) {
+  .vdbus-kpi-grid--5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vdbus-dispatch-3col,
+  .vdbus-grid-2,
+  .vdbus-stepper-6 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .vdbus-grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

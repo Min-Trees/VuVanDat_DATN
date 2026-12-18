@@ -24,6 +24,7 @@ import {
   type Trip,
 } from '../services/apiService';
 import { useDataTable } from '../hooks/useDataTable';
+import { includesVi } from '../utils/vnFormat';
 import '../styles/Page.scss';
 
 /** Chuẩn hoá giao dịch cước từ backend (PascalCase -> camelCase). */
@@ -99,12 +100,16 @@ export const VetcTollPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Loc theo bien so xe
+  // Lọc không dấu theo mã giao dịch, trạm thu phí, nhà cung cấp
   useEffect(() => {
-    const needle = filterPlate.trim().toLowerCase();
+    const needle = filterPlate.trim();
     table.setFilter(
       needle
-        ? (toll) => toll.transactionCode.toLowerCase().includes(needle)
+        ? (toll) =>
+            includesVi(
+              `${toll.transactionCode} ${toll.stationName} ${toll.tollProvider}`,
+              needle
+            )
         : null
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps

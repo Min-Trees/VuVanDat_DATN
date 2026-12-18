@@ -136,5 +136,14 @@ public interface IApplicationDbContext
     DbSet<DataScopeAssignment> DataScopeAssignments { get; }
     DbSet<AppSetting> AppSettings { get; }
 
+    // TransOps Step 4 - Chuan du lieu nghiep vu van tai
+    DbSet<CustomerLocation> CustomerLocations { get; }
+    DbSet<TransportRoute> TransportRoutes { get; }
+    DbSet<TariffTier> TariffTiers { get; }
+    DbSet<TripExpense> TripExpenses { get; }
+    DbSet<PaymentTransaction> PaymentTransactions { get; }
+    DbSet<RolePermissionEntry> RolePermissionEntries { get; }
+    DbSet<DriverChatMessage> DriverChatMessages { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

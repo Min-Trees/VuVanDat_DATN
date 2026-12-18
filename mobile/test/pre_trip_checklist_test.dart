@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vdbus_driver/screens/pre_trip_checklist_screen.dart';
 import 'package:vdbus_driver/services/api_service.dart';
 import 'package:vdbus_driver/widgets/signature_pad.dart';
-
+import 'test_token.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -20,7 +20,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       SharedPreferences.setMockInitialValues({
-        'vdbus_driver_token': 'test-token',
+        'vdbus_driver_token': testJwt,
         'vdbus_driver_vehicle_id': 'e1000000-0000-0000-0000-000000000001',
         'vdbus_driver_vehicle_plate': '43C-189.24',
       });
