@@ -188,11 +188,24 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
     tileLayerRef.current = layer;
   }, [mapLayerMode]);
 
-  // 2. Pan / Recenter when center prop changes
+  // 2. Pan / Recenter when center prop changes.
+  // Telemetry realtime update center liên tục: chi setView khi vi tri doi
+  // dang ke (> ~30m) va khong animate de ban do khong bi giật/khong click duoc.
+  const lastCenteredRef = useRef<[number, number] | null>(null);
   useEffect(() => {
-    if (mapInstanceRef.current && center) {
-      mapInstanceRef.current.setView(center, zoom, { animate: true });
+    const map = mapInstanceRef.current;
+    if (!map || !center) return;
+    const last = lastCenteredRef.current;
+    if (last) {
+      const dLat = Math.abs(center[0] - last[0]);
+      const dLng = Math.abs(center[1] - last[1]);
+      if (dLat < 0.0003 && dLng < 0.0003 && map.getZoom() === zoom) return;
     }
+    lastCenteredRef.current = [center[0], center[1]];
+    map.whenReady(() => {
+      map.invalidateSize();
+      map.setView(center, zoom, { animate: false });
+    });
   }, [center[0], center[1], zoom]);
 
   // 3. Render Markers

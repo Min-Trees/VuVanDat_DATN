@@ -682,30 +682,7 @@ export const FleetMapPage: React.FC = () => {
             height={440}
           >
             <div style={{ position: 'relative', height: '100%', width: '100%' }}>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 10,
-                  right: 10,
-                  zIndex: 500,
-                  background: 'var(--vdbus-color-bg-surface)',
-                  padding: '6px 10px',
-                  borderRadius: 'var(--vdbus-radius-sm)',
-                  boxShadow: 'var(--vdbus-shadow-md)',
-                  display: 'flex',
-                  gap: '6px',
-                  flexWrap: 'wrap',
-                  maxWidth: '380px',
-                  pointerEvents: 'auto',
-                }}
-              >
-                {geofences.map((g) => (
-                  <Badge key={g.id} variant="neutral">
-                    {g.name}
-                  </Badge>
-                ))}
-              </div>
-              <VDBusMap
+            <VDBusMap
               center={selectedVehicle ? [selectedVehicle.latitude, selectedVehicle.longitude] : [16.074, 108.182]}
               zoom={13}
               markers={filteredVehicles.map((v) => ({

@@ -32,7 +32,8 @@ describe('FleetMapPage', () => {
 
     expect(await screen.findByText('Bản đồ Giám sát Đội xe Realtime')).toBeDefined();
     expect(screen.getAllByText('43C-189.24').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Kho Tổng Miền Bắc (Hà Nội)')).toBeDefined();
+    // Danh sách geofence dạng chip phủ lên bản đồ đã được bỏ; vùng chỉ hiển thị dưới dạng vòng trên map.
+    expect(screen.queryByText('Kho Tổng Miền Bắc (Hà Nội)')).toBeNull();
     expect(screen.getByText('Vận tốc GPS')).toBeDefined();
   });
 });
