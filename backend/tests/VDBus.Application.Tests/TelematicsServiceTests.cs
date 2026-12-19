@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -85,6 +86,47 @@ public class TelematicsServiceTests
 
         // Verify broadcast triggered
         _mockNotifier.Verify(n => n.BroadcastTelemetryAsync(It.IsAny<TelemetryDto>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task IngestTelemetryAsync_ShouldAcceptMobileStringDeviceId()
+    {
+        var vehicle = new Vehicle
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _tenantId,
+            LicensePlate = "43C-999.88",
+            MakeModel = "Hino 500"
+        };
+        _context.Vehicles.Add(vehicle);
+        await _context.SaveChangesAsync();
+
+        // Payload khớp những gì Flutter ApiService.ingestTelemetry() gửi lên.
+        var json = """
+        {"vehicleId":"%VID%","latitude":16.075,"longitude":108.154,
+         "speedKmh":42,"headingDegrees":90,"deviceId":"dev-mobile-001","isSimulated":false}
+        """.Replace("%VID%", vehicle.Id.ToString("D"));
+        var telemetry = JsonSerializer.Deserialize<TelemetryDto>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+        })!;
+
+        var result = await _service.IngestTelemetryAsync(telemetry);
+
+        var expectedDeviceId = FlexibleGuidConverter.DeviceKeyToGuid("dev-mobile-001");
+        result.DeviceId.Should().Be(expectedDeviceId);
+        result.LicensePlate.Should().Be("43C-999.88");
+        result.IsSimulated.Should().BeFalse();
+
+        var device = await _context.Devices.FindAsync(expectedDeviceId);
+        device.Should().NotBeNull();
+        device!.SerialNumber.Should().Be(expectedDeviceId.ToString("D"));
+        device.VehicleId.Should().Be(vehicle.Id);
+
+        var record = await _context.TelemetryRecords.FirstOrDefaultAsync(r => r.VehicleId == vehicle.Id);
+        record.Should().NotBeNull();
+        record!.DeviceId.Should().Be(expectedDeviceId);
+        record.Latitude.Should().Be(16.075);
     }
 
     [Fact]

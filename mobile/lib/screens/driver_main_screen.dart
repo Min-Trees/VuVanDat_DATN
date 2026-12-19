@@ -232,11 +232,18 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     _lastGpsPushAt = DateTime.now();
     final payload = {'vehicleId': vehicleId, ...base};
     final result = await ApiService.ingestTelemetry(payload);
-    if (!result.isSuccess && result.statusCode == null && mounted) {
-      await SyncQueueService().enqueue(
-        actionType: SyncAction.ingestTelemetry,
-        payload: payload,
-      );
+    if (!result.isSuccess &&
+        result.statusCode != 401 &&
+        result.statusCode != 403 &&
+        mounted) {
+      // Mất mạng hoặc server từ chối: giữ vị trí lại để đồng bộ khi có mạng.
+      // Không enqueue lại khi request bị throttle (đã có payload cùng nội dung).
+      if (result.data?['throttled'] != true) {
+        await SyncQueueService().enqueue(
+          actionType: SyncAction.ingestTelemetry,
+          payload: payload,
+        );
+      }
     }
   }
 

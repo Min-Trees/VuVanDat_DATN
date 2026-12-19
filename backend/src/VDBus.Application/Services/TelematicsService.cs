@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using VDBus.Application.Common.Interfaces;
 using VDBus.Application.DTOs.Telematics;
 using VDBus.Domain.Entities;
+using VDBus.Domain.Enums;
 
 namespace VDBus.Application.Services;
 
@@ -45,6 +46,43 @@ public class TelematicsService : ITelematicsService
         if (telemetry.TirePressures.Count > 0 && string.IsNullOrWhiteSpace(telemetry.TirePressuresJson))
         {
             telemetry.TirePressuresJson = JsonSerializer.Serialize(telemetry.TirePressures);
+        }
+
+        // Thiết bị mobile tự đăng ký lần đầu gửi GPS. TelemetryRecords.DeviceId
+        // có FK tới Devices, nếu không tạo device ở đây thì mọi GPS push từ app
+        // sẽ bị lỗi 500 (FK violation) và không bao giờ lên web admin.
+        if (telemetry.DeviceId is Guid deviceId && deviceId != Guid.Empty)
+        {
+            var knownDevice = await _context.Devices
+                .AsNoTracking()
+                .AnyAsync(d => d.Id == deviceId, ct);
+            if (!knownDevice)
+            {
+                _context.Devices.Add(new Device
+                {
+                    Id = deviceId,
+                    TenantId = telemetry.TenantId,
+                    SerialNumber = deviceId.ToString("D"),
+                    Name = "Thiết bị GPS mobile",
+                    DeviceType = DeviceType.GpsTracker,
+                    VehicleId = telemetry.VehicleId,
+                    LastHeartbeatUtc = telemetry.RecordedAtUtc,
+                    BatteryPercentage = telemetry.BatteryPercent,
+                    IsActive = true,
+                    FirmwareVersion = "mobile",
+                    IsSimulated = false,
+                });
+            }
+            else
+            {
+                var device = await _context.Devices.FirstOrDefaultAsync(d => d.Id == deviceId, ct);
+                if (device != null)
+                {
+                    device.LastHeartbeatUtc = telemetry.RecordedAtUtc;
+                    device.BatteryPercentage = telemetry.BatteryPercent ?? device.BatteryPercentage;
+                    device.VehicleId = telemetry.VehicleId;
+                }
+            }
         }
 
         var record = new TelemetryRecord
