@@ -40,12 +40,21 @@ class ApiService {
     return 'http://localhost:5000/api/v1';
   }
 
+  static final String _tokenKey = 'vdbus_driver_token';
+  static final String _refreshTokenKey = 'vdbus_driver_refresh_token';
+  static Future<void>? _refreshInFlight;
+
   static Future<String?> _readRawToken() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('vdbus_driver_token');
+    return prefs.getString(_tokenKey);
   }
 
-  /// Tra ve token con han; tu dong dang nhap lai neu JWT het han.
+  static Future<String?> _readRefreshToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_refreshTokenKey);
+  }
+
+  /// Tra ve token con han; tu dong lam moi JWT neu da het han.
   static Future<String?> getToken() async {
     final token = await _readRawToken();
     if (token != null && !_isTokenExpired(token)) return token;
@@ -76,9 +85,13 @@ class ApiService {
     String? driverId,
     String? vehicleId,
     String? licensePlate,
+    String? refreshToken,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('vdbus_driver_token', token);
+    await prefs.setString(_tokenKey, token);
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      await prefs.setString(_refreshTokenKey, refreshToken);
+    }
     await prefs.setString('vdbus_driver_name', fullName);
     await prefs.setString('vdbus_driver_email', email);
     await prefs.setString('vdbus_driver_role', role);
@@ -93,7 +106,8 @@ class ApiService {
 
   static Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('vdbus_driver_token');
+    await prefs.remove(_tokenKey);
+    await prefs.remove(_refreshTokenKey);
     await prefs.remove('vdbus_driver_name');
     await prefs.remove('vdbus_driver_email');
     await prefs.remove('vdbus_driver_role');
@@ -112,12 +126,64 @@ class ApiService {
     };
   }
 
-  /// Kiem tra `exp` cua JWT; neu het han thi xoa session va yeu cau dang nhap lai.
-  /// Khong luu/replay mat khau de tranh credential hardcode va vi pham tenant.
+  /// Kiem tra `exp` cua JWT; neu het han thi goi /auth/refresh de tiep tuc
+  /// luong GPS ma khong bat tai xe dang nhap lai. Chi xoa session khi refresh
+  /// that bai (refresh token het han / bi thay the).
   static Future<void> ensureValidToken() async {
     final token = await _readRawToken();
     if (token != null && !_isTokenExpired(token)) return;
-    await clearSession();
+
+    // Nhieu luong (GPS, sync queue, API khac) co the goi getToken cung luc.
+    // Dung chung 1 Future de tranh refresh Concurrent voi cung 1 refresh token
+    // (backend rotate refresh token moi lan) -> luong thay 2 that bai/dang xuat.
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+    final future = _performTokenRefresh(token);
+    _refreshInFlight = future;
+    try {
+      await future;
+    } finally {
+      _refreshInFlight = null;
+    }
+  }
+
+  static Future<void> _performTokenRefresh(String? expiredToken) async {
+    final refreshToken = await _readRefreshToken();
+    if (expiredToken == null || refreshToken == null || refreshToken.isEmpty) {
+      await clearSession();
+      return;
+    }
+    try {
+      final res = await client.post(
+        Uri.parse('$baseUrl/auth/refresh'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'accessToken': expiredToken,
+          'refreshToken': refreshToken,
+        }),
+      ).timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) {
+        await clearSession();
+        return;
+      }
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final newToken = data['accessToken'] as String?;
+      final newRefreshToken = data['refreshToken'] as String?;
+      if (newToken == null || newToken.isEmpty) {
+        await clearSession();
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_tokenKey, newToken);
+      if (newRefreshToken != null && newRefreshToken.isNotEmpty) {
+        await prefs.setString(_refreshTokenKey, newRefreshToken);
+      }
+    } catch (_) {
+      // Loi mang tam thoi: giu nguyen session de luong GPS thu lai o lan sau.
+    }
   }
 
   static bool _isTokenExpired(String token) {
@@ -160,6 +226,7 @@ class ApiService {
           user['email'] ?? email,
           user['role']?.toString() ?? '5',
           driverId: user['id']?.toString(),
+          refreshToken: data['refreshToken'] as String?,
         );
 
         // Backend `LoginResponse.User` khong tra ve `assignedVehicleId` va co the

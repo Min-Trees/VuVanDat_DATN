@@ -81,6 +81,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   /// GPS thật: stream vị trí thiết bị + throttle lần gửi telemetry gần nhất.
   StreamSubscription<Position>? _gpsSubscription;
   Timer? _gpsRetryTimer;
+  Timer? _gpsHeartbeatTimer;
   DateTime? _lastGpsPushAt;
 
   @override
@@ -202,6 +203,14 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
         if (await location.startListening()) {
           timer.cancel();
           _gpsSubscription ??= location.positionStream.listen(_onGpsPosition);
+          final last = location.lastPosition;
+          if (last != null) unawaited(_pushRealtimeTelemetry(last));
+          _gpsHeartbeatTimer?.cancel();
+          _gpsHeartbeatTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+            if (!mounted) return;
+            final latest = location.lastPosition;
+            if (latest != null) unawaited(_pushRealtimeTelemetry(latest));
+          });
         }
       });
       return;
@@ -212,6 +221,14 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
       unawaited(_pushRealtimeTelemetry(current));
     }
     _gpsSubscription ??= location.positionStream.listen(_onGpsPosition);
+    // Xe dung yen khong sinh them location update (distanceFilter 10m).
+    // Heartbeat 60s giu vị trí/tốc độ 0 tren web admin luon duoc cap nhat.
+    _gpsHeartbeatTimer?.cancel();
+    _gpsHeartbeatTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!mounted) return;
+      final last = location.lastPosition;
+      if (last != null) unawaited(_pushRealtimeTelemetry(last));
+    });
   }
 
   void _onGpsPosition(Position position) {
@@ -345,6 +362,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     _liveRefreshTimer?.cancel();
     _gpsSubscription?.cancel();
     _gpsRetryTimer?.cancel();
+    _gpsHeartbeatTimer?.cancel();
     SyncQueueService().removeListener(_onSyncQueueChanged);
     super.dispose();
   }
