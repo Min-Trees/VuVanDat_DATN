@@ -118,6 +118,10 @@ public interface IApplicationDbContext
 
     // Phase 4 - Tai chinh van tai
     DbSet<Receivable> Receivables { get; }
+    DbSet<AccountingPeriod> AccountingPeriods { get; }
+    DbSet<ChartOfAccount> ChartOfAccounts { get; }
+    DbSet<JournalEntry> JournalEntries { get; }
+    DbSet<JournalLine> JournalLines { get; }
     DbSet<CashVoucher> CashVouchers { get; }
     DbSet<TripSettlement> TripSettlements { get; }
     DbSet<CostNorm> CostNorms { get; }

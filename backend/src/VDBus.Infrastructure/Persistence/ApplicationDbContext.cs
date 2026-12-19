@@ -129,6 +129,10 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
 
     // Phase 4 - Tai chinh van tai
     public DbSet<Receivable> Receivables => Set<Receivable>();
+    public DbSet<AccountingPeriod> AccountingPeriods => Set<AccountingPeriod>();
+    public DbSet<ChartOfAccount> ChartOfAccounts => Set<ChartOfAccount>();
+    public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
+    public DbSet<JournalLine> JournalLines => Set<JournalLine>();
     public DbSet<CashVoucher> CashVouchers => Set<CashVoucher>();
     public DbSet<TripSettlement> TripSettlements => Set<TripSettlement>();
     public DbSet<CostNorm> CostNorms => Set<CostNorm>();

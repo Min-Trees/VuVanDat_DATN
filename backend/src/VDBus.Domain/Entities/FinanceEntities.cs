@@ -4,6 +4,19 @@ using VDBus.Domain.Enums;
 
 namespace VDBus.Domain.Entities;
 
+/// <summary>Ky ke toan (thang) - khi da khoa khong cho ghi chung tu moi.</summary>
+public class AccountingPeriod : BaseEntity, ITenantEntity
+{
+    public Guid TenantId { get; set; }
+    public string PeriodCode { get; set; } = string.Empty; // yyyy-MM
+    public DateTime StartDateUtc { get; set; }
+    public DateTime EndDateUtc { get; set; }
+    public bool IsClosed { get; set; }
+    public DateTime? ClosedAtUtc { get; set; }
+    public string? ClosedBy { get; set; }
+    public string Notes { get; set; } = string.Empty;
+}
+
 /// <summary>Cong no phai thu tu khach hang.</summary>
 public class Receivable : BaseEntity, ITenantEntity
 {

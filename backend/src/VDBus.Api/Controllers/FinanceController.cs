@@ -299,7 +299,7 @@ public class FinanceController : ControllerBase
                     PeriodStartUtc = start,
                     PeriodEndUtc = end,
                     TripCount = group.Count(),
-                    TotalDistanceKm = group.Sum(g => g.RevenueVnd) / 1000m,
+                    TotalDistanceKm = _context.Trips.AsNoTracking().Where(t => group.Select(s => s.TripId).Contains(t.Id)).Sum(t => t.ActualDistanceKm),
                     RevenueVnd = group.Sum(g => g.RevenueVnd),
                     TotalCostVnd = group.Sum(g => g.TotalCostVnd),
                     GrossProfitVnd = group.Sum(g => g.GrossProfitVnd),
@@ -312,24 +312,30 @@ public class FinanceController : ControllerBase
         }
         else if (dimension == ProfitAnalysisDimension.Customer)
         {
-            var invoices = await _context.Invoices
-                .AsNoTracking()
-                .Where(i => i.IssuedDateUtc >= start && i.IssuedDateUtc <= end)
+            // Lay doanh thu/chi phi that tu quyet toan chuyen -> trip -> don hang -> khach hang.
+            var tripIds = settlements.Select(s => s.TripId).ToList();
+            var orderMap = await _context.Orders.AsNoTracking()
+                .Where(o => o.TripId.HasValue && tripIds.Contains(o.TripId.Value))
+                .Select(o => new { TripId = o.TripId!.Value, o.CustomerId, CustomerName = o.Customer != null ? o.Customer.Name : "" })
                 .ToListAsync(ct);
-            foreach (var group in invoices.GroupBy(i => i.CustomerId))
+            var map = orderMap.GroupBy(o => o.TripId).ToDictionary(g => g.Key, g => g.First());
+            var settled = settlements.Where(s => map.ContainsKey(s.TripId)).ToList();
+            foreach (var group in settled.GroupBy(s => map[s.TripId].CustomerId))
             {
-                var revenue = group.Sum(i => i.TotalAmountVnd);
+                var revenue = group.Sum(s => s.RevenueVnd);
+                var cost = group.Sum(s => s.TotalCostVnd);
                 results.Add(new ProfitAnalysis
                 {
                     Dimension = dimension,
                     DimensionKey = group.Key.ToString(),
-                    DimensionName = group.First().Customer?.Name ?? group.Key.ToString(),
+                    DimensionName = map[group.First().TripId].CustomerName,
                     PeriodStartUtc = start,
                     PeriodEndUtc = end,
                     TripCount = group.Count(),
                     RevenueVnd = revenue,
-                    GrossProfitVnd = revenue * 0.25m,
-                    GrossMarginPercent = 25m,
+                    TotalCostVnd = cost,
+                    GrossProfitVnd = revenue - cost,
+                    GrossMarginPercent = revenue > 0 ? (revenue - cost) / revenue * 100m : 0,
                     RevenuePerTripVnd = group.Count() > 0 ? revenue / group.Count() : 0,
                 });
             }
