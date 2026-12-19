@@ -335,6 +335,20 @@ public static class SchemaBootstrapper
         {
             return " DEFAULT 0";
         }
+        if (underlying == typeof(string))
+        {
+            var raw = property.GetDefaultValue() as string ?? string.Empty;
+            var safe = raw.Replace("'", "''");
+            return $" DEFAULT '{safe}'";
+        }
+        if (underlying == typeof(DateTime))
+        {
+            return " DEFAULT now()";
+        }
+        if (underlying == typeof(Guid))
+        {
+            return " DEFAULT gen_random_uuid()";
+        }
         return string.Empty;
     }
 
