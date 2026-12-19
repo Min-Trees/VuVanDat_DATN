@@ -1617,6 +1617,192 @@ class ApiService {
   }
 
   // ==========================================================================
+  // HR - HO SO TAI XE (hop dong, giay to, phep, luong) Phu hop role Driver
+  // ==========================================================================
+
+  /// Giay to cua chinh tai xe dang dang nhap (tu bang DriverDocuments moi).
+  /// Tra ve [] neu backend chua co du lieu / tai xe chua resolve.
+  static Future<List<Map<String, dynamic>>> getDriverDocuments() async {
+    final token = await getToken();
+    final driverId = await getDriverId();
+    if (token == null || driverId == null || driverId.isEmpty) return const [];
+
+    try {
+      final uri = Uri.parse('$baseUrl/hr/documents').replace(
+        queryParameters: {'driverId': driverId},
+      );
+      final res = await client.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      final list = decoded is List
+          ? decoded
+          : (decoded is Map && decoded['items'] is List
+              ? decoded['items'] as List<dynamic>
+              : const []);
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Hop dong lao dong cua tai xe.
+  static Future<List<Map<String, dynamic>>> getDriverContracts() async {
+    final token = await getToken();
+    final driverId = await getDriverId();
+    if (token == null || driverId == null || driverId.isEmpty) return const [];
+
+    try {
+      final uri = Uri.parse('$baseUrl/hr/contracts').replace(
+        queryParameters: {'driverId': driverId},
+      );
+      final res = await client.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      final list = decoded is List ? decoded : const [];
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Don nghi phep cua tai xe.
+  static Future<List<Map<String, dynamic>>> getDriverLeaves() async {
+    final token = await getToken();
+    final driverId = await getDriverId();
+    if (token == null || driverId == null || driverId.isEmpty) return const [];
+
+    try {
+      final uri = Uri.parse('$baseUrl/hr/leaves').replace(
+        queryParameters: {'driverId': driverId},
+      );
+      final res = await client.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      final list = decoded is List ? decoded : const [];
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Gui don nghi phep.
+  static Future<ApiResult<Map<String, dynamic>>> submitLeaveRequest({
+    required DateTime startDate,
+    required DateTime endDate,
+    required String reason,
+    String leaveType = 'Annual',
+  }) async {
+    final token = await getToken();
+    final driverId = await getDriverId();
+    if (token == null || driverId == null || driverId.isEmpty) {
+      return const ApiResult.failure('Chưa xác định tài xế. Vui lòng đăng nhập lại.');
+    }
+    if (!endDate.isAfter(startDate)) {
+      return const ApiResult.failure('Ngày kết thúc phải sau ngày bắt đầu.');
+    }
+
+    try {
+      final res = await client.post(
+        Uri.parse('$baseUrl/hr/leaves'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'driverId': driverId,
+          'leaveType': leaveType,
+          'startDateUtc': startDate.toUtc().toIso8601String(),
+          'endDateUtc': endDate.toUtc().toIso8601String(),
+          'reason': reason,
+        }),
+      );
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final body = res.body.isEmpty
+            ? <String, dynamic>{'ok': true}
+            : jsonDecode(res.body) as Map<String, dynamic>;
+        return ApiResult.success(body);
+      }
+      return ApiResult.failure(_extractError(res.body), statusCode: res.statusCode);
+    } catch (e) {
+      return ApiResult.failure('Không thể gửi đơn phép: $e');
+    }
+  }
+
+  /// Bang luong cua tai xe (chi doc, khong cho phep tu duyet).
+  static Future<List<Map<String, dynamic>>> getDriverPayrolls() async {
+    final token = await getToken();
+    final driverId = await getDriverId();
+    if (token == null || driverId == null || driverId.isEmpty) return const [];
+
+    try {
+      final uri = Uri.parse('$baseUrl/driver-management/payrolls').replace(
+        queryParameters: {'driverId': driverId},
+      );
+      final res = await client.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      final list = decoded is List
+          ? decoded
+          : (decoded is Map && decoded['items'] is List
+              ? decoded['items'] as List<dynamic>
+              : const []);
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Tam ung cua tai xe (de biet so da ung con phu khau tru).
+  static Future<List<Map<String, dynamic>>> getDriverAdvances() async {
+    final token = await getToken();
+    final driverId = await getDriverId();
+    if (token == null || driverId == null || driverId.isEmpty) return const [];
+
+    try {
+      final uri = Uri.parse('$baseUrl/driver-management/advances').replace(
+        queryParameters: {'driverId': driverId},
+      );
+      final res = await client.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      final list = decoded is List ? decoded : const [];
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // ==========================================================================
   // Helpers
   // ==========================================================================
 

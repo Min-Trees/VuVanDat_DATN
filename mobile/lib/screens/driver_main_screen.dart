@@ -13,6 +13,7 @@ import '../services/location_service.dart';
 import '../widgets/driver_osm_map.dart';
 import 'cockpit_screen.dart';
 import 'document_wallet_screen.dart';
+import 'driver_profile_screen.dart';
 import 'epod_screen.dart';
 import 'fuel_entry_screen.dart';
 import 'login_screen.dart';
@@ -356,6 +357,15 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
       case 'wallet':
         _currentIndex = 3;
         break;
+      case 'profile':
+      case 'hr':
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const DriverProfileScreen()),
+          );
+        });
+        return;
       default:
         _currentIndex = 0;
     }
@@ -1381,6 +1391,12 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: (index) {
+          if (index == 4) {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const DriverProfileScreen()),
+            );
+            return;
+          }
           setState(() {
             _currentIndex = index;
           });
@@ -1410,6 +1426,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
             icon: Icon(Icons.account_balance_wallet_outlined),
             activeIcon: Icon(Icons.account_balance_wallet),
             label: 'Ví xe & Sổ',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.person_outline),
+            activeIcon: Icon(Icons.person),
+            label: 'Hồ sơ',
           ),
         ],
       ),

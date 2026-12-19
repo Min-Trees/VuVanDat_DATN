@@ -65,13 +65,36 @@ class _DocumentWalletScreenState extends State<DocumentWalletScreen> {
     });
 
     try {
-      final vehicleDocs = await ApiService.getVehicleDocuments();
-      final profile = await ApiService.getDriverProfile();
+      final results = await Future.wait([
+        ApiService.getVehicleDocuments(),
+        ApiService.getDriverProfile(),
+        ApiService.getDriverDocuments(),
+      ]);
+      final vehicleDocs = (results[0] as List).whereType<Map<String, dynamic>>().toList();
+      final profile = results[1] as Map<String, dynamic>?;
+      final driverDocs = (results[2] as List).whereType<Map<String, dynamic>>().toList();
 
       final docs = <WalletDocument>[];
 
-      // GPLX cua tai xe (tu ho so tai xe).
-      if (profile != null) {
+      // Giay to cua tai xe tu bang DriverDocuments (Nguon chuan sau nang cap HR).
+      for (final doc in driverDocs) {
+        final expiry = DateTime.tryParse(doc['expiryDateUtc']?.toString() ?? '');
+        docs.add(WalletDocument(
+          title: _driverDocLabel(doc['documentType']?.toString() ?? ''),
+          docNumber: doc['documentNumber']?.toString() ?? '',
+          issuer: doc['issuedBy']?.toString() ?? '',
+          expiryDate: expiry == null
+              ? ''
+              : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}',
+          daysRemaining: expiry == null
+              ? 9999
+              : expiry.difference(DateTime.now()).inDays,
+          isVehicleDoc: false,
+        ));
+      }
+
+      // GPLX tu ho so tai xe chi khi chua co trong DriverDocuments.
+      if (profile != null && driverDocs.isEmpty) {
         final licenseExpiry = profile['licenseExpiryDate']?.toString() ?? '';
         final expiry = DateTime.tryParse(licenseExpiry);
         docs.add(
@@ -106,6 +129,22 @@ class _DocumentWalletScreenState extends State<DocumentWalletScreen> {
         _loading = false;
         _error = 'Không tải được hồ sơ giấy tờ. Vui lòng kiểm tra kết nối.';
       });
+    }
+  }
+
+  static String _driverDocLabel(String type) {
+    switch (type) {
+      case 'IdentityCard':
+        return 'CCCD / CMND';
+      case 'License':
+      case 'DriverLicense':
+        return 'Giấy phép lái xe';
+      case 'Health':
+        return 'Giấy khám sức khỏe';
+      case 'Training':
+        return 'Chứng chỉ tập huấn';
+      default:
+        return type.isEmpty ? 'Giấy tờ tài xế' : type;
     }
   }
 
