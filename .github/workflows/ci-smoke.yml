@@ -1,0 +1,78 @@
+name: CI Smoke
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore
+        run: dotnet restore backend/tests/VDBus.Application.Tests/VDBus.Application.Tests.csproj
+      - name: Test Application
+        run: dotnet test backend/tests/VDBus.Application.Tests/VDBus.Application.Tests.csproj --no-restore -v minimal
+      - name: Test Domain
+        run: dotnet test backend/tests/VDBus.Domain.Tests/VDBus.Domain.Tests.csproj --no-restore -v minimal
+      - name: Test Infrastructure
+        run: dotnet test backend/tests/VDBus.Infrastructure.Tests/VDBus.Infrastructure.Tests.csproj --no-restore -v minimal
+
+  web-admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/admin/package-lock.json
+      - run: npm ci
+      - run: npm test -- --run
+
+  seed-smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: vdbus_admin
+          POSTGRES_PASSWORD: vdbus_secret_password_change_in_prod
+          POSTGRES_DB: vdbus_logistics
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U vdbus_admin -d vdbus_logistics"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      PGPASSWORD: vdbus_secret_password_change_in_prod
+      ConnectionStrings__DefaultConnection: "Host=localhost;Port=5432;Database=vdbus_logistics;Username=vdbus_admin;Password=vdbus_secret_password_change_in_prod"
+      ASPNETCORE_URLS: "http://127.0.0.1:5000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Boot API to create schema (EF EnsureCreated)
+        run: |
+          dotnet run --project backend/src/VDBus.Api/VDBus.Api.csproj --no-launch-profile --urls http://127.0.0.1:5000 > /tmp/vdbus-api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5000/health >/dev/null 2>&1; then echo "API ready"; exit 0; fi
+            sleep 2
+          done
+          cat /tmp/vdbus-api.log; exit 1
+      - name: Apply seeds
+        run: |
+          for f in seed-master-data.sql seed-transops-2years.sql seed-fleet-real.sql seed-gaps.sql; do
+            echo "Applying $f"
+            psql -h localhost -U vdbus_admin -d vdbus_logistics -v ON_ERROR_STOP=1 -f "scripts/$f"
+          done
+      - name: Verify seeded data integrity
+        run: psql -h localhost -U vdbus_admin -d vdbus_logistics -v ON_ERROR_STOP=1 -f scripts/verify-transops-seed.sql

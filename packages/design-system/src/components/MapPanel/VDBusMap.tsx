@@ -62,14 +62,9 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const [mapLayerMode, setMapLayerMode] = React.useState<'roadmap' | 'hybrid'>('roadmap');
 
-  // Nguon ban do Google Maps tieng Viet CDN nhanh, co fallback CARTO -> Esri -> OSM neu loi mang.
+  // Nguon ban do mac dinh: CARTO Voyager (OSM, cho phep embed co attribution).
+  // Fallback: Esri World Street Map -> OSM chunk. Che do satellite dung Esri World Imagery.
   const TILE_SOURCES = [
-    {
-      url: 'https://mt{s}.google.com/vt/lyrs=m&hl=vi&gl=VN&x={x}&y={y}&z={z}',
-      subdomains: ['0', '1', '2', '3'],
-      attribution: 'Google Maps | VDBus TMS',
-      maxZoom: 20,
-    },
     {
       url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
       subdomains: ['a', 'b', 'c', 'd'],
@@ -82,13 +77,19 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
       attribution: 'Tiles &copy; Esri | VDBus TMS',
       maxZoom: 18,
     },
+    {
+      url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      subdomains: [] as string[],
+      attribution: '&copy; OpenStreetMap contributors | VDBus TMS',
+      maxZoom: 19,
+    },
   ];
 
   const SATELLITE_SOURCE = {
-    url: 'https://mt{s}.google.com/vt/lyrs=y&hl=vi&gl=VN&x={x}&y={y}&z={z}',
-    subdomains: ['0', '1', '2', '3'],
-    attribution: 'Google Satellite | VDBus TMS',
-    maxZoom: 20,
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    subdomains: [] as string[],
+    attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics | VDBus TMS',
+    maxZoom: 18,
   };
 
   // 1. Initialize Map instance + ResizeObserver chong loi trang khung ban do
@@ -154,7 +155,7 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
     };
   }, []);
 
-  // 1b. Chuyen giua lop Google Duong pho & Google Ve tinh
+  // 1b. Chuyen giua lop duong pho (CARTO/Esri) va anh ve tinh (Esri World Imagery)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;

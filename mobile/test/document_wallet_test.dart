@@ -48,7 +48,7 @@ void main() {
                 'documentNumber': 'KD-4301S-19284',
                 'issuer': 'Trung tâm Đăng kiểm 43-01S',
                 'issuedDateUtc': '2026-05-10T00:00:00Z',
-                'expiryDateUtc': '2026-12-20T00:00:00Z',
+                'expiryDateUtc': DateTime.now().toUtc().add(const Duration(days: 20)).toIso8601String(),
               },
             ]),
             200,
