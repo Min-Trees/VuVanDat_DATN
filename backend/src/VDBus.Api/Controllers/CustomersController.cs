@@ -10,6 +10,8 @@ using VDBus.Api.Helpers;
 using VDBus.Application.Common.Helpers;
 using VDBus.Application.Common.Interfaces;
 using VDBus.Application.Common.Models;
+using VDBus.Application.DTOs.Customers;
+using VDBus.Application.Services;
 using VDBus.Domain.Entities;
 using VDBus.Domain.Enums;
 
@@ -21,10 +23,12 @@ namespace VDBus.Api.Controllers;
 public class CustomersController : ControllerBase
 {
     private readonly IApplicationDbContext _context;
+    private readonly ICustomerService _customerService;
 
-    public CustomersController(IApplicationDbContext context)
+    public CustomersController(IApplicationDbContext context, ICustomerService customerService)
     {
         _context = context;
+        _customerService = customerService;
     }
 
     [HttpGet]
@@ -183,6 +187,106 @@ public class CustomersController : ControllerBase
             await _context.SaveChangesAsync(ct);
         }
         return Ok(new { dryRun, totalRows = rows.Count, validCount = valid.Count, errorCount = errors.Count, errors });
+    }
+
+    [HttpGet("{id}/ar-summary")]
+    public async Task<ActionResult<CustomerArSummaryDto>> GetArSummary(Guid id, CancellationToken ct)
+    {
+        try { return Ok(await _customerService.GetArSummaryAsync(id, ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
+    }
+
+    [HttpGet("{id}/360")]
+    public async Task<ActionResult<Customer360Dto>> Get360(Guid id, CancellationToken ct)
+    {
+        try { return Ok(await _customerService.GetCustomer360Async(id, ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
+    }
+
+    [HttpGet("{id}/credit-check")]
+    public async Task<ActionResult<CreditCheckDto>> CheckCredit(Guid id, [FromQuery] decimal amount = 0, CancellationToken ct = default)
+    {
+        try { return Ok(await _customerService.CheckCreditLimitAsync(id, amount, ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
+    }
+
+    [HttpGet("{id}/contacts")]
+    public async Task<ActionResult<IReadOnlyList<ContactHistoryDto>>> GetContacts(Guid id, CancellationToken ct)
+    {
+        var items = await _context.CustomerContactHistories.AsNoTracking()
+            .Where(x => x.CustomerId == id && !x.IsDeleted)
+            .OrderByDescending(x => x.ContactedAtUtc)
+            .Select(x => new ContactHistoryDto
+            {
+                Id = x.Id, CustomerId = x.CustomerId, ContactName = x.ContactName, Channel = x.Channel,
+                Subject = x.Subject, Content = x.Content, ContactedAtUtc = x.ContactedAtUtc,
+                FollowUpAtUtc = x.FollowUpAtUtc, IsCompleted = x.IsCompleted, Outcome = x.Outcome
+            }).ToListAsync(ct);
+        return Ok(items);
+    }
+
+    [HttpPost("{id}/contacts")]
+    [Authorize(Roles = "Admin,Dispatcher,Accountant")]
+    public async Task<ActionResult<ContactHistoryDto>> AddContact(Guid id, [FromBody] ContactHistorySaveDto request, CancellationToken ct)
+    {
+        try { return Ok(await _customerService.AddContactAsync(id, request, User.Identity?.Name ?? "system", ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
+    }
+
+    [HttpPost("contacts/{contactId}/complete")]
+    [Authorize(Roles = "Admin,Dispatcher,Accountant")]
+    public async Task<ActionResult<ContactHistoryDto>> CompleteContact(Guid contactId, [FromQuery] string outcome, CancellationToken ct)
+    {
+        var result = await _customerService.CompleteContactAsync(contactId, outcome, User.Identity?.Name ?? "system", ct);
+        return result == null ? NotFound() : Ok(result);
+    }
+
+    [HttpGet("{id}/credit-reviews")]
+    public async Task<ActionResult<IReadOnlyList<CreditReviewDto>>> GetCreditReviews(Guid id, CancellationToken ct)
+    {
+        var items = await _context.CustomerCreditReviews.AsNoTracking()
+            .Where(x => x.CustomerId == id && !x.IsDeleted)
+            .OrderByDescending(x => x.ReviewedAtUtc)
+            .Select(x => new CreditReviewDto
+            {
+                Id = x.Id, CustomerId = x.CustomerId, RequestedAmountVnd = x.RequestedAmountVnd,
+                CurrentLimitVnd = x.CurrentLimitVnd, ProposedLimitVnd = x.ProposedLimitVnd,
+                PaymentTermDays = x.PaymentTermDays, Decision = x.Decision, ReviewerName = x.ReviewerName,
+                ApprovedBy = x.ApprovedBy, Reason = x.Reason, ReviewedAtUtc = x.ReviewedAtUtc
+            }).ToListAsync(ct);
+        return Ok(items);
+    }
+
+    [HttpPost("{id}/credit-reviews")]
+    [Authorize(Roles = "Admin,Accountant")]
+    public async Task<ActionResult<CreditReviewDto>> AddCreditReview(Guid id, [FromBody] CreditReviewSaveDto request, CancellationToken ct)
+    {
+        try { return Ok(await _customerService.AddCreditReviewAsync(id, request, User.Identity?.Name ?? "system", ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
+    }
+
+    [HttpPost("credit-reviews/{reviewId}/decide")]
+    [Authorize(Roles = "Admin,Accountant")]
+    public async Task<ActionResult<CreditReviewDto>> DecideCreditReview(Guid reviewId, [FromQuery] string decision, CancellationToken ct)
+    {
+        try
+        {
+            var result = await _customerService.DecideCreditReviewAsync(reviewId, decision, User.Identity?.Name ?? "system", ct);
+            return result == null ? NotFound() : Ok(result);
+        }
+        catch (ArgumentException ex) { return BadRequest(ex.Message); }
+    }
+
+    [HttpPost("{id}/credit-status")]
+    [Authorize(Roles = "Admin,Accountant")]
+    public async Task<ActionResult<CustomerDto>> SetCreditStatus(Guid id, [FromBody] CreditStatusDto request, CancellationToken ct)
+    {
+        try
+        {
+            var result = await _customerService.SetCreditStatusAsync(id, request, User.Identity?.Name ?? "system", ct);
+            return result == null ? NotFound() : Ok(result);
+        }
+        catch (ArgumentException ex) { return BadRequest(ex.Message); }
     }
 
     private async Task<string?> ValidateCustomerAsync(Customer c, Guid? excludeId, CancellationToken ct)

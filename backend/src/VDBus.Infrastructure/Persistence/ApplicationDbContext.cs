@@ -25,6 +25,8 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
 
     // Logistics Core Entities
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<CustomerContactHistory> CustomerContactHistories => Set<CustomerContactHistory>();
+    public DbSet<CustomerCreditReview> CustomerCreditReviews => Set<CustomerCreditReview>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<Driver> Drivers => Set<Driver>();
     public DbSet<Order> Orders => Set<Order>();
@@ -215,6 +217,25 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             b.Property(c => c.CreditLimitVnd).HasPrecision(18, 2);
             b.HasIndex(c => new { c.TenantId, c.Code }).IsUnique();
             b.HasQueryFilter(c => (!_currentTenantService.TenantId.HasValue || c.TenantId == _currentTenantService.TenantId.Value) && !c.IsDeleted);
+            b.Property(c => c.CreditStatus).HasMaxLength(30);
+        });
+
+        modelBuilder.Entity<CustomerContactHistory>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Channel).HasMaxLength(30);
+            b.Property(x => x.Subject).HasMaxLength(300);
+            b.HasIndex(x => new { x.TenantId, x.CustomerId });
+            b.HasQueryFilter(x => (!_currentTenantService.TenantId.HasValue || x.TenantId == _currentTenantService.TenantId.Value) && !x.IsDeleted);
+        });
+
+        modelBuilder.Entity<CustomerCreditReview>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ProposedLimitVnd).HasPrecision(18, 2);
+            b.Property(x => x.Decision).HasMaxLength(30);
+            b.HasIndex(x => new { x.TenantId, x.CustomerId });
+            b.HasQueryFilter(x => (!_currentTenantService.TenantId.HasValue || x.TenantId == _currentTenantService.TenantId.Value) && !x.IsDeleted);
         });
 
         // Vehicle Configuration

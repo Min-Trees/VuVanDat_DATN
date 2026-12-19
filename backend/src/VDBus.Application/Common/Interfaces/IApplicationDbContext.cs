@@ -14,6 +14,8 @@ public interface IApplicationDbContext
 
     // Logistics Core Entities
     DbSet<Customer> Customers { get; }
+    DbSet<CustomerContactHistory> CustomerContactHistories { get; }
+    DbSet<CustomerCreditReview> CustomerCreditReviews { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<Driver> Drivers { get; }
     DbSet<Order> Orders { get; }

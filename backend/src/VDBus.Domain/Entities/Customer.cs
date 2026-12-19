@@ -20,6 +20,12 @@ public class Customer : BaseEntity, ITenantEntity
     public int PaymentTermDays { get; set; } = 30; // Kỳ hạn thanh toán (ngày)
     public bool IsActive { get; set; } = true;
 
+    // Trạng thái tín dụng (CRM/AR) - giá trị: Normal, Watchlist, Hold, Blacklist
+    public string CreditStatus { get; set; } = "Normal";
+    public string? CreditHoldReason { get; set; }
+    public string? CreditStatusUpdatedBy { get; set; }
+    public DateTime? CreditStatusUpdatedAtUtc { get; set; }
+
     // Navigation
     public ICollection<Order> Orders { get; set; } = new List<Order>();
     public ICollection<Invoice> Invoices { get; set; } = new List<Invoice>();
