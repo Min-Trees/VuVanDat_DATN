@@ -60,17 +60,20 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
   const polylinesLayerRef = useRef<L.LayerGroup | null>(null);
   const circlesLayerRef = useRef<L.LayerGroup | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const tileFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tileFallbackIndexRef = useRef(0);
+  const clearTileFallbackTimer = () => {
+    if (tileFallbackTimerRef.current) {
+      clearTimeout(tileFallbackTimerRef.current);
+      tileFallbackTimerRef.current = null;
+    }
+  };
   const [mapLayerMode, setMapLayerMode] = React.useState<'roadmap' | 'hybrid'>('roadmap');
 
-  // Nguon ban do mac dinh: CARTO Voyager (OSM, cho phep embed co attribution).
-  // Fallback: Esri World Street Map -> OSM chunk. Che do satellite dung Esri World Imagery.
+  // Nguon ban do mac dinh: Esri World Street Map (khong can API key).
+  // Fallback: OpenStreetMap chunk. CARTO da bi loai bo vi tra anh
+  // "API KEY REQUIRED" voi HTTP 200 -> fallback tileerror khong kich hoat.
   const TILE_SOURCES = [
-    {
-      url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-      subdomains: ['a', 'b', 'c', 'd'],
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO | VDBus TMS',
-      maxZoom: 19,
-    },
     {
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       subdomains: [] as string[],
@@ -109,6 +112,7 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
       // Tile layer voi auto-fallback: neu tile loi, chuyen sang server du phong ke tiep.
       let sourceIndex = 0;
       const addTileLayer = () => {
+        clearTileFallbackTimer();
         if (tileLayerRef.current) {
           map.removeLayer(tileLayerRef.current);
           tileLayerRef.current = null;
@@ -120,13 +124,23 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
           attribution: src.attribution,
         });
         let errorCount = 0;
-        layer.on('tileerror', () => {
-          errorCount += 1;
-          if (errorCount >= 3 && sourceIndex < TILE_SOURCES.length - 1) {
+        let hasLoadedTile = false;
+        const useNextSource = () => {
+          if (sourceIndex < TILE_SOURCES.length - 1) {
             sourceIndex += 1;
             addTileLayer();
           }
+        };
+        layer.on('tileload', () => { hasLoadedTile = true; clearTileFallbackTimer(); });
+        layer.on('tileerror', () => {
+          errorCount += 1;
+          if (errorCount >= 3) useNextSource();
         });
+        // Mot so mang/chu chan tile khong tra error ma treo vien: doi 8s roi
+        // tu dong chuyen server khac de ban do van hien thi duoc.
+        tileFallbackTimerRef.current = setTimeout(() => {
+          if (!hasLoadedTile) useNextSource();
+        }, 8000);
         layer.addTo(map);
         tileLayerRef.current = layer;
       };
@@ -147,6 +161,7 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
 
     return () => {
       if (initTimer) clearTimeout(initTimer);
+      clearTileFallbackTimer();
       if (resizeObserver) resizeObserver.disconnect();
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
@@ -159,33 +174,40 @@ export const VDBusMap: React.FC<VDBusMapProps> = ({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
+    clearTileFallbackTimer();
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
       tileLayerRef.current = null;
     }
-    const src = mapLayerMode === 'hybrid' ? SATELLITE_SOURCE : TILE_SOURCES[0];
-    const layer = L.tileLayer(src.url, {
-      maxZoom: src.maxZoom,
-      subdomains: src.subdomains,
-      attribution: src.attribution,
-    });
-    let fallbackIndex = 1;
-    let errorCount = 0;
-    layer.on('tileerror', () => {
-      errorCount += 1;
-      if (errorCount >= 4 && fallbackIndex < TILE_SOURCES.length) {
-        const fb = TILE_SOURCES[fallbackIndex++];
-        if (tileLayerRef.current) map.removeLayer(tileLayerRef.current);
-        const fbLayer = L.tileLayer(fb.url, {
-          maxZoom: fb.maxZoom,
-          subdomains: fb.subdomains,
-          attribution: fb.attribution,
-        }).addTo(map);
-        tileLayerRef.current = fbLayer;
-      }
-    });
-    layer.addTo(map);
-    tileLayerRef.current = layer;
+
+    const addLayer = (src: (typeof TILE_SOURCES)[number], allowFallback: boolean) => {
+      clearTileFallbackTimer();
+      let errorCount = 0;
+      let hasLoadedTile = false;
+      const layer = L.tileLayer(src.url, {
+        maxZoom: src.maxZoom,
+        subdomains: src.subdomains,
+        attribution: src.attribution,
+      });
+      const useNextSource = () => {
+        if (!allowFallback) return;
+        const next = TILE_SOURCES[1 + (tileFallbackIndexRef.current++) % (TILE_SOURCES.length - 1)];
+        addLayer(next, false);
+      };
+      layer.on('tileload', () => { hasLoadedTile = true; clearTileFallbackTimer(); });
+      layer.on('tileerror', () => {
+        errorCount += 1;
+        if (errorCount >= 3) useNextSource();
+      });
+      tileFallbackTimerRef.current = setTimeout(() => {
+        if (!hasLoadedTile) useNextSource();
+      }, 8000);
+      layer.addTo(map);
+      tileLayerRef.current = layer;
+    };
+
+    tileFallbackIndexRef.current = 0;
+    addLayer(mapLayerMode === 'hybrid' ? SATELLITE_SOURCE : TILE_SOURCES[0], true);
   }, [mapLayerMode]);
 
   // 2. Pan / Recenter when center prop changes.
