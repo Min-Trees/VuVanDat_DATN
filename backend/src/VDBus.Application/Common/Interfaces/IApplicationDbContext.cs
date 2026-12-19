@@ -18,6 +18,11 @@ public interface IApplicationDbContext
     DbSet<CustomerCreditReview> CustomerCreditReviews { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<Driver> Drivers { get; }
+    DbSet<DriverContract> DriverContracts { get; }
+    DbSet<DriverDocument> DriverDocuments { get; }
+    DbSet<DriverLeaveRequest> DriverLeaveRequests { get; }
+    DbSet<ShiftSwapRequest> ShiftSwapRequests { get; }
+    DbSet<AttendancePeriod> AttendancePeriods { get; }
     DbSet<Order> Orders { get; }
     DbSet<OrderItem> OrderItems { get; }
     DbSet<Trip> Trips { get; }

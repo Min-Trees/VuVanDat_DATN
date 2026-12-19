@@ -56,6 +56,7 @@ builder.Services.AddScoped<IMeteringService, MeteringService>();
 builder.Services.AddScoped<IAiCopilotService, AiCopilotService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IAccountingService, AccountingService>();
+builder.Services.AddScoped<IHrService, HrService>();
 builder.Services.AddScoped<ITelematicsNotificationService, VDBus.Api.Services.SignalRTelematicsNotificationService>();
 builder.Services.AddSignalR();
 

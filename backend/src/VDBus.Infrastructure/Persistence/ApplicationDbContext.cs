@@ -29,6 +29,11 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<CustomerCreditReview> CustomerCreditReviews => Set<CustomerCreditReview>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<Driver> Drivers => Set<Driver>();
+    public DbSet<DriverContract> DriverContracts => Set<DriverContract>();
+    public DbSet<DriverDocument> DriverDocuments => Set<DriverDocument>();
+    public DbSet<DriverLeaveRequest> DriverLeaveRequests => Set<DriverLeaveRequest>();
+    public DbSet<ShiftSwapRequest> ShiftSwapRequests => Set<ShiftSwapRequest>();
+    public DbSet<AttendancePeriod> AttendancePeriods => Set<AttendancePeriod>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<Trip> Trips => Set<Trip>();
