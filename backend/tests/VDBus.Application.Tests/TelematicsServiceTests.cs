@@ -130,6 +130,42 @@ public class TelematicsServiceTests
     }
 
     [Fact]
+    public async Task IngestTelemetryAsync_ShouldDeriveSpeedFromPreviousGpsFix()
+    {
+        var vehicleId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        _context.TelemetryRecords.Add(new TelemetryRecord
+        {
+            TenantId = _tenantId,
+            VehicleId = vehicleId,
+            Latitude = 16.0,
+            Longitude = 108.0,
+            SpeedKmh = 0,
+            RecordedAtUtc = now.AddSeconds(-10),
+        });
+        await _context.SaveChangesAsync();
+
+        var telemetry = new TelemetryDto
+        {
+            TenantId = _tenantId,
+            VehicleId = vehicleId,
+            Latitude = 16.0,
+            Longitude = 108.0005, // ~53 m in 10s => ~19 km/h
+            SpeedKmh = 0,
+            RecordedAtUtc = now,
+            IsSimulated = false,
+        };
+
+        var result = await _service.IngestTelemetryAsync(telemetry);
+
+        result.SpeedKmh.Should().BeGreaterThan(10);
+        var saved = await _context.TelemetryRecords
+            .OrderByDescending(t => t.RecordedAtUtc)
+            .FirstAsync(t => t.VehicleId == vehicleId);
+        saved.SpeedKmh.Should().Be(result.SpeedKmh);
+    }
+
+    [Fact]
     public async Task GetVehicleTelemetryHistoryAsync_ShouldFilterByTimeWindow()
     {
         var vehicleId = Guid.NewGuid();

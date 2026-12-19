@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:geolocator/geolocator.dart';
 
@@ -16,6 +17,10 @@ class LocationService {
 
   StreamSubscription<Position>? _subscription;
   Position? _lastPosition;
+  Position? _previousPosition;
+  DateTime? _previousPositionAt;
+  DateTime? _lastPositionAt;
+  double? _distanceFallbackSpeedKmh;
   final StreamController<Position> _controller =
       StreamController<Position>.broadcast();
 
@@ -24,9 +29,55 @@ class LocationService {
 
   Position? get lastPosition => _lastPosition;
 
+  /// Toc do tinh tu 2 fix GPS lien tiep. Dung khi thiet bi (hoac emulator)
+  /// khong tra ve van toc trong Position.speed.
+  double? get lastSpeedKmh {
+    final at = _lastPositionAt;
+    if (at == null || DateTime.now().difference(at) > const Duration(seconds: 10)) {
+      return null;
+    }
+    return _distanceFallbackSpeedKmh;
+  }
+
   bool get hasRealGps => _lastPosition != null;
 
   /// Kiem tra & xin quyen truy cap vi tri. Tra ve true neu duoc phep.
+  /// Luu fix moi nhat, dong thoi tinh toc do phu phong tu khoang cach/thoi gian.
+  void _applyFix(Position position) {
+    final now = DateTime.now();
+    final previous = _lastPosition;
+    final previousAt = _lastPositionAt;
+    _previousPosition = previous;
+    _previousPositionAt = previousAt;
+    _lastPosition = position;
+    _lastPositionAt = now;
+
+    _distanceFallbackSpeedKmh = null;
+    if (previousAt != null && previous != null) {
+      final seconds = now.difference(previousAt).inMilliseconds / 1000.0;
+      if (seconds > 0 && seconds <= 30) {
+        final distanceKm = _haversineKm(previous, position);
+        final computed = distanceKm / seconds * 3600;
+        if (computed.isFinite && computed > 0 && computed <= 200) {
+          _distanceFallbackSpeedKmh = computed.round().toDouble();
+        }
+      }
+    }
+  }
+
+  static double _haversineKm(Position a, Position b) {
+    const earthRadiusKm = 6371.0;
+    final dLat = _toRad(b.latitude - a.latitude);
+    final dLng = _toRad(b.longitude - a.longitude);
+    final lat1 = _toRad(a.latitude);
+    final lat2 = _toRad(b.latitude);
+    final h = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1) * math.cos(lat2) * math.sin(dLng / 2) * math.sin(dLng / 2);
+    return 2 * earthRadiusKm * math.asin(math.sqrt(h));
+  }
+
+  static double _toRad(double degrees) => degrees * math.pi / 180;
+
   Future<bool> ensurePermission() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
@@ -57,7 +108,7 @@ class LocationService {
           timeLimit: Duration(seconds: 10),
         ),
       );
-      _lastPosition = position;
+      _applyFix(position);
       if (!_controller.isClosed) _controller.add(position);
       return position;
     } catch (_) {
@@ -78,7 +129,7 @@ class LocationService {
               distanceFilter: 10, // chi phat khi di chuyen >= 10m
             ),
           ).listen((position) {
-            _lastPosition = position;
+            _applyFix(position);
             if (!_controller.isClosed) _controller.add(position);
           }, onError: (_) {});
       return true;
@@ -98,11 +149,15 @@ class LocationService {
   static Map<String, dynamic>? toTelemetryPayload(
     Position? position, {
     required DateTime recordedAtUtc,
+    double? fallbackSpeedKmh,
   }) {
     if (position == null) return null;
-    final speedKmh = position.speed.isFinite && position.speed > 0
+    final reported = position.speed.isFinite && position.speed > 0
         ? position.speed * 3.6
         : 0.0;
+    final speedKmh = reported > 0
+        ? reported
+        : (fallbackSpeedKmh ?? 0.0);
     return {
       'latitude': position.latitude,
       'longitude': position.longitude,

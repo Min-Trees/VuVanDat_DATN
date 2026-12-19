@@ -85,6 +85,14 @@ public class TelematicsService : ITelematicsService
             }
         }
 
+        // Một số thiết bị/emulator chỉ gửi toạ độ, không gửi vận tốc. Tính
+        // tốc độ từ 2 GPS fix liên tiếp để web admin vẫn hiển thị km/h đúng.
+        if (telemetry.SpeedKmh <= 0)
+        {
+            var computedSpeed = await ComputeSpeedFromPreviousAsync(telemetry, ct);
+            if (computedSpeed.HasValue) telemetry.SpeedKmh = computedSpeed.Value;
+        }
+
         var record = new TelemetryRecord
         {
             TenantId = telemetry.TenantId,
@@ -142,6 +150,38 @@ public class TelematicsService : ITelematicsService
         await _notificationService.BroadcastTelemetryAsync(telemetry, ct);
 
         return telemetry;
+    }
+
+    /// <summary>
+    /// Tính km/h từ vị trí trước đó của cùng xe (fallback cho thiết bị chỉ gửi
+    /// toạ độ, ví dụ emulator Android với geo fix). Giới hạn 200 km/h để loại
+    /// nhiễu khi thiết bị nhảy toạ độ.
+    /// </summary>
+    private async Task<double?> ComputeSpeedFromPreviousAsync(
+        TelemetryDto telemetry,
+        CancellationToken ct)
+    {
+        var previous = await _context.TelemetryRecords
+            .AsNoTracking()
+            .Where(t => t.VehicleId == telemetry.VehicleId)
+            .OrderByDescending(t => t.RecordedAtUtc)
+            .FirstOrDefaultAsync(ct);
+        if (previous == null) return null;
+
+        var seconds = (telemetry.RecordedAtUtc - previous.RecordedAtUtc).TotalSeconds;
+        if (seconds <= 0 || seconds > 60) return null;
+
+        const double earthRadiusKm = 6371.0;
+        double ToRad(double d) => d * Math.PI / 180.0;
+        var dLat = ToRad(telemetry.Latitude - previous.Latitude);
+        var dLng = ToRad(telemetry.Longitude - previous.Longitude);
+        var lat1 = ToRad(previous.Latitude);
+        var lat2 = ToRad(telemetry.Latitude);
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos(lat1) * Math.Cos(lat2) * Math.Sin(dLng / 2) * Math.Sin(dLng / 2);
+        var distanceKm = 2 * earthRadiusKm * Math.Asin(Math.Sqrt(Math.Min(1, a)));
+        var kmh = distanceKm / seconds * 3600.0;
+        return kmh > 0 && kmh <= 200 ? Math.Round(kmh) : null;
     }
 
     public async Task<IReadOnlyList<TelemetryDto>> GetLatestFleetLocationsAsync(CancellationToken ct = default)

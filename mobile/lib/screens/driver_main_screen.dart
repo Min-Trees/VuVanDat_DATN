@@ -227,6 +227,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     final base = LocationService.toTelemetryPayload(
       position,
       recordedAtUtc: DateTime.now().toUtc(),
+      fallbackSpeedKmh: LocationService().lastSpeedKmh,
     );
     if (base == null) return;
     _lastGpsPushAt = DateTime.now();

@@ -66,15 +66,19 @@ public static class SchemaBootstrapper
     {
         try
         {
+            // Luon dung tenant chuan cua he thong, khong phai tenant "cu nhat":
+            // seed transops co the tao tenant khac voi CreatedAtUtc som hon.
+            var demoTenantId = Guid.Parse("a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0");
             var tenant = await db.Tenants.IgnoreQueryFilters()
-                .OrderBy(t => t.CreatedAtUtc)
-                .FirstOrDefaultAsync(ct);
+                .FirstOrDefaultAsync(t => t.Id == demoTenantId, ct)
+                ?? await db.Tenants.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(t => t.Code == "VDBUS-DAD", ct);
 
             if (tenant == null)
             {
                 tenant = new Tenant
                 {
-                    Id = Guid.Parse("a4ceaf50-97d3-48b6-9da9-5b1f1a4581b0"),
+                    Id = demoTenantId,
                     Name = "Công ty CP Logistics VDBus Đà Nẵng",
                     Code = "VDBUS-DAD",
                     TaxCode = "0402198822",

@@ -31,6 +31,30 @@ void main() {
       expect(payload['isSimulated'], isFalse);
     });
 
+    test('toTelemetryPayload uses distance-based speed when GPS has no velocity', () {
+      final position = Position(
+        longitude: 108.163,
+        latitude: 16.0745,
+        timestamp: DateTime.utc(2026, 12, 11, 9),
+        accuracy: 5,
+        altitude: 10,
+        altitudeAccuracy: 1,
+        heading: 145,
+        headingAccuracy: 1,
+        speed: 0, // emulator / thiet bi khong tra van toc
+        speedAccuracy: 1,
+      );
+
+      final payload = LocationService.toTelemetryPayload(
+        position,
+        recordedAtUtc: DateTime.utc(2026, 12, 11, 9),
+        fallbackSpeedKmh: 42,
+      );
+
+      expect(payload!['speedKmh'], 42);
+      expect(payload['isSimulated'], isFalse);
+    });
+
     test('toTelemetryPayload returns null without position', () {
       expect(
         LocationService.toTelemetryPayload(null, recordedAtUtc: DateTime.now()),

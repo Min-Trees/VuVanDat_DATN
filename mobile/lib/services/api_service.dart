@@ -756,9 +756,9 @@ class ApiService {
             ...data,
             'latitude': realGps.latitude,
             'longitude': realGps.longitude,
-            'speedKmh': realGps.speed.isFinite
+            'speedKmh': realGps.speed.isFinite && realGps.speed > 0
                 ? (realGps.speed * 3.6).round()
-                : 0,
+                : (LocationService().lastSpeedKmh?.round() ?? 0),
             'headingDegrees': realGps.heading.isFinite ? realGps.heading.round() : 0,
             'isSimulated': false,
             'deviceId': await getOrCreateDeviceId(),

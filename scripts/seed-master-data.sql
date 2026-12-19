@@ -71,6 +71,11 @@ BEGIN
         "IsActive" = true,
         "UpdatedAtUtc" = v_now;
 
+    -- Dam bao tai khoan demo luon nam trong tenant chuan (tranh seed khac gan sang tenant khac)
+    UPDATE "Users" SET "TenantId" = v_tenant_id, "IsActive" = true
+    WHERE "Email" IN ('admin@vdbus.vn', 'dieupk@vdbus.vn', 'ketoan@vdbus.vn',
+                      'driver.tuan@vdbus.vn', 'driver.hoang@vdbus.vn');
+
     -- 4. KHÁCH HÀNG DOANH NGHIỆP B2B
     INSERT INTO "Customers" ("Id", "TenantId", "Name", "Code", "TaxCode", "ContactPerson", "PhoneNumber", "Email", "Address", "CreditLimitVnd", "PaymentTermDays", "IsActive", "CreatedAtUtc", "UpdatedAtUtc")
     VALUES
