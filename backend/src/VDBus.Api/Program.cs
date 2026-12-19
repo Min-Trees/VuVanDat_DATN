@@ -165,7 +165,12 @@ builder.Services.AddCors(options =>
 });
 
 // 6. Controllers & Swagger OpenAPI v1
-builder.Services.AddControllers()
+builder.Services.AddControllers(options =>
+    {
+        // Moi DateTime tu query/route duoc chuan hoa Kind=Utc truoc khi vao controller,
+        // tranh loi Npgsql "Cannot write DateTime with Kind=Unspecified".
+        options.ModelBinderProviders.Insert(0, new VDBus.Api.Data.UtcDateTimeModelBinderProvider());
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;

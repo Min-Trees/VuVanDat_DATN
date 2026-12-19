@@ -188,6 +188,13 @@ if (-not $NoSeed) {
         } else { Write-Ok "$f thanh cong" }
     }
 
+    # Sau seed: sua mojibake (UTF-8 doc nhu Latin-1/CP1252 tu cac script cu), idempotent.
+    $fixMojibake = Join-Path $PSScriptRoot 'fix-mojibake.sql'
+    if (Test-Path $fixMojibake) {
+        & $psql @dbArgs -v ON_ERROR_STOP=1 -f $fixMojibake 2>&1 | Out-Null
+        Write-Ok 'Da kiem tra/sua mojibake du lieu'
+    }
+
     $counts = & $psql @dbArgs -At -c 'SELECT count(*) FROM pg_stat_user_tables WHERE n_live_tup > 0' 2>&1
     Write-Ok "Bang co du lieu: $counts / 104"
 }
