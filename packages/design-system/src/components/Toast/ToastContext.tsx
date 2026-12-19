@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { IconCheck, IconAlertTriangle, IconAlertCircle, IconClose } from '../../icons';
 import './Toast.scss';
 
@@ -36,8 +36,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [removeToast]);
 
+  // Memo hoa value de cac page dung `toast` trong useCallback khong bi re-render loop.
+  const value = useMemo(() => ({ addToast, removeToast }), [addToast, removeToast]);
+
   return (
-    <ToastContext.Provider value={{ addToast, removeToast }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div className="vdbus-toast-container" aria-live="polite">
         {toasts.map((toast) => {

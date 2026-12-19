@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader, Button, Badge, FormField, Input, Select, useToast } from '@vdbus/design-system';
 import { driversService } from '../services/apiService';
 import { hrService, driverManagementService, type HrDashboard } from '../services/apiService.modules';
@@ -7,10 +7,10 @@ import '../styles/Page.scss';
 
 export const HrOperationsPage: React.FC = () => {
   const { addToast } = useToast();
-  const toast = {
+  const toast = useMemo(() => ({
     success: (m: string) => addToast(m, 'success'),
     error: (m: string) => addToast(m, 'error'),
-  };
+  }), [addToast]);
   const [dashboard, setDashboard] = useState<HrDashboard | null>(null);
   const [drivers, setDrivers] = useState<{ id: string; fullName: string }[]>([]);
   const [docs, setDocs] = useState<Record<string, unknown>[]>([]);

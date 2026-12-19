@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   PageHeader, Button, Badge, FormField, Input, useToast,
 } from '@vdbus/design-system';
@@ -16,10 +16,10 @@ const CREDIT_META: Record<string, { label: string; variant: 'neutral' | 'success
 
 export const Customer360Page: React.FC<{ customerId: string }> = ({ customerId }) => {
   const { addToast } = useToast();
-  const toast = {
+  const toast = useMemo(() => ({
     success: (m: string) => addToast(m, 'success'),
     error: (m: string) => addToast(m, 'error'),
-  };
+  }), [addToast]);
   const [data, setData] = useState<Customer360 | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [loading, setLoading] = useState(true);

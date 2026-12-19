@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader, Button, Badge, FormField, Input, useToast } from '@vdbus/design-system';
 import { accountingService, type AccountingPeriod, type ArAgingReport } from '../services/apiService.modules';
 import { formatDateVi, formatVnd } from '../utils/vnFormat';
@@ -6,10 +6,10 @@ import '../styles/Page.scss';
 
 export const AccountingOperationsPage: React.FC = () => {
   const { addToast } = useToast();
-  const toast = {
+  const toast = useMemo(() => ({
     success: (m: string) => addToast(m, 'success'),
     error: (m: string) => addToast(m, 'error'),
-  };
+  }), [addToast]);
   const [periods, setPeriods] = useState<AccountingPeriod[]>([]);
   const [aging, setAging] = useState<ArAgingReport | null>(null);
   const [journal, setJournal] = useState<Record<string, unknown>[]>([]);
