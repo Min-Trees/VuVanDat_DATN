@@ -26,6 +26,19 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Logs = Join-Path $Root 'logs'
 if (-not (Test-Path $Logs)) { New-Item -ItemType Directory -Path $Logs -Force | Out-Null }
 
+# Doc secrets local (khong commit): infra\.env.local -> bien moi truong cho backend.
+# Dung de truyen GROQ_API_KEY ma khong hard-code trong appsettings.
+$localEnv = Join-Path $Root 'infra\.env.local'
+if (Test-Path $localEnv) {
+    foreach ($line in Get-Content $localEnv) {
+        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') {
+            [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+        }
+    }
+    Write-Host '    [OK] Da nap infra\.env.local' -ForegroundColor Green
+}
+if (-not $env:ASPNETCORE_ENVIRONMENT) { $env:ASPNETCORE_ENVIRONMENT = 'Development' }
+
 function Write-Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
 function Write-Ok($msg)   { Write-Host "    [OK] $msg" -ForegroundColor Green }
 function Write-Warn2($msg){ Write-Host "    [WARN] $msg" -ForegroundColor Yellow }

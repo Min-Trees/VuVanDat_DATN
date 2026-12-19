@@ -53,7 +53,14 @@ builder.Services.AddScoped<IFuelService, FuelService>();
 builder.Services.AddScoped<IPnLService, PnLService>();
 builder.Services.AddScoped<IVietQrService, VietQrService>();
 builder.Services.AddScoped<IMeteringService, MeteringService>();
-builder.Services.AddScoped<IAiCopilotService, AiCopilotService>();
+builder.Services.AddScoped<IAiCopilotService, AiCopilotService>(sp =>
+{
+    var groq = builder.Configuration.GetSection("Groq").Get<VDBus.Application.Services.GroqSettings>()
+               ?? new VDBus.Application.Services.GroqSettings();
+    if (string.IsNullOrWhiteSpace(groq.ApiKey))
+        groq.ApiKey = Environment.GetEnvironmentVariable("GROQ_API_KEY") ?? string.Empty;
+    return new AiCopilotService(sp.GetRequiredService<IApplicationDbContext>(), groq);
+});
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IAccountingService, AccountingService>();
 builder.Services.AddScoped<IHrService, HrService>();

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,13 +13,24 @@ using VDBus.Domain.Enums;
 
 namespace VDBus.Application.Services;
 
+/// <summary>Cau hinh Groq, duoc truyen tu API (appsettings / env Groq__*).</summary>
+public class GroqSettings
+{
+    public string ApiKey { get; set; } = string.Empty;
+    public string Model { get; set; } = "openai/gpt-oss-120b";
+    public string BaseUrl { get; set; } = "https://api.groq.com/openai/v1/chat/completions";
+}
+
 public class AiCopilotService : IAiCopilotService
 {
+    private static readonly HttpClient SharedHttpClient = new();
     private readonly IApplicationDbContext _context;
+    private readonly GroqSettings? _groq;
 
-    public AiCopilotService(IApplicationDbContext context)
+    public AiCopilotService(IApplicationDbContext context, GroqSettings? groq = null)
     {
         _context = context;
+        _groq = groq;
     }
 
     public async Task<CopilotQueryResponseDto> AskCopilotAsync(CopilotQueryRequestDto request, CancellationToken ct = default)
@@ -164,14 +177,97 @@ public class AiCopilotService : IAiCopilotService
         sb.AppendLine("---");
         sb.AppendLine($"*Trích nguồn dữ liệu thực tế: {string.Join(", ", sources.Select(s => $"`{s}`"))} | Thời điểm trích xuất: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC (Chế độ phân tích chỉ đọc)*");
 
+        var deterministicReport = sb.ToString();
+
+        // 5. Gọi Groq LLM để diễn giải dữ liệu thực (có fallback deterministic khi chưa cấu hình key / API lỗi).
+        var aiAnswer = await AskGroqAsync(request.Question ?? string.Empty, deterministicReport, sources, ct);
+        var answer = aiAnswer ?? deterministicReport;
+
         return new CopilotQueryResponseDto
         {
             Question = request.Question ?? string.Empty,
-            AnswerMarkdown = sb.ToString(),
+            AnswerMarkdown = answer,
             DataSourcesCited = sources,
             ReferencedRecordsCount = recordCount,
             CalculatedAtUtc = DateTime.UtcNow,
             IsReadOnly = true
         };
+    }
+
+    private async Task<string?> AskGroqAsync(string question, string dataContext, IReadOnlyList<string> sources, CancellationToken ct)
+    {
+        var apiKey = _groq?.ApiKey;
+        if (string.IsNullOrWhiteSpace(apiKey)) return null;
+
+        var model = string.IsNullOrWhiteSpace(_groq!.Model) ? "openai/gpt-oss-120b" : _groq.Model;
+        var baseUrl = string.IsNullOrWhiteSpace(_groq.BaseUrl)
+            ? "https://api.groq.com/openai/v1/chat/completions"
+            : _groq.BaseUrl;
+
+        var systemPrompt =
+            "Bạn là trợ lý vận hành VDBus, chuyên gia phân tích dữ liệu logistics.vn. " +
+            "Trả lời bằng tiếng Việt, ngắn gọn, dùng Markdown (tiêu đề ###, danh sách, bảng nếu cần). " +
+            "Chỉ sử dụng dữ liệu thực được cung cấp trong phần CONTEXT; không bịa số liệu. " +
+            "Nếu người dùng hỏi ngoài phạm vi dữ liệu, hãy trả lời rằng cần truy vấn thêm dữ liệu. " +
+            "Không đưa ra lệnh ảnh hưởng dữ liệu (chỉ đọc).";
+
+        var userContent = $"CÂU HỎI CỦA NGƯỜI DÙNG:\n{question}\n\n" +
+                          $"DỮ LIỆU THỰC TỪ HỆ THỐNG (nguồn: {string.Join(", ", sources)}):\n{dataContext}";
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
+
+            var payload = new
+            {
+                model,
+                temperature = 0.2,
+                max_tokens = 1200,
+                messages = new object[]
+                {
+                    new { role = "system", content = systemPrompt },
+                    new { role = "user", content = userContent }
+                }
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl)
+            {
+                Content = JsonContent.Create(payload)
+            };
+            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
+            using var response = await SharedHttpClient.SendAsync(request, timeoutCts.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorBody = await response.Content.ReadAsStringAsync(timeoutCts.Token);
+                Console.WriteLine($"[Groq] HTTP {(int)response.StatusCode}: {errorBody}");
+                return null;
+            }
+
+            var body = await response.Content.ReadFromJsonAsync<GroqChatResponse>(timeoutCts.Token);
+            var content = body?.Choices?.FirstOrDefault()?.Message?.Content;
+            return string.IsNullOrWhiteSpace(content) ? null : content!.Trim();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Groq] Loi khi goi API: {ex.Message}");
+            // Không làm gián đoạn luồng Copilot khi Groq không khả dụng: dùng báo cáo deterministic.
+            return null;
+        }
+    }
+
+    private sealed class GroqChatResponse
+    {
+        public List<GroqChoice>? Choices { get; set; }
+    }
+
+    private sealed class GroqChoice
+    {
+        public GroqMessage? Message { get; set; }
+    }
+
+    private sealed class GroqMessage
+    {
+        public string? Content { get; set; }
     }
 }
