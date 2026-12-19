@@ -35,6 +35,9 @@ import { TripDetailPage } from './pages/TripDetailPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UsersPage } from './pages/UsersPage';
+import { Customer360Workspace } from './pages/Customer360Page';
+import { AccountingOperationsPage } from './pages/AccountingOperationsPage';
+import { HrOperationsPage } from './pages/HrOperationsPage';
 
 const MainContent = () => {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -111,6 +114,9 @@ const MainContent = () => {
       {effectiveTab === 'hos-detention' && <HosDetentionPage />}
       {effectiveTab === 'axle-load' && <AxleLoadPage />}
       {effectiveTab === 'customers' && <CustomersPage />}
+      {effectiveTab === 'customer360' && <Customer360Workspace />}
+      {effectiveTab === 'accounting-ops' && <AccountingOperationsPage />}
+      {effectiveTab === 'hr-ops' && <HrOperationsPage />}
       {effectiveTab === 'vehicles' && <VehiclesPage />}
       {effectiveTab === 'drivers' && <DriversPage />}
       {effectiveTab === 'invoices' && <InvoicesPage />}

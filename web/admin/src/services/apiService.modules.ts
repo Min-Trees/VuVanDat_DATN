@@ -2562,3 +2562,185 @@ export const adminService = {
     return data;
   },
 };
+
+
+// ===========================================================================
+// 12. CRM / ACCOUNTING / HR - Nang cap nghiep vu
+// ===========================================================================
+export interface CustomerArSummary {
+  customerId: string;
+  creditLimitVnd: number;
+  totalOutstandingVnd: number;
+  overdueVnd: number;
+  paidAmountVnd: number;
+  invoiceCount: number;
+  overdueInvoiceCount: number;
+  creditUtilizationPercent: number;
+  maxOverdueDays: number;
+  buckets: { bucket: string; amountVnd: number; invoiceCount: number }[];
+}
+
+export interface Customer360 {
+  customer: Record<string, unknown> & { id: string; name: string; creditStatus: string };
+  ar: CustomerArSummary;
+  activeOrderCount: number;
+  locationCount: number;
+  recentContacts: Record<string, unknown>[];
+  creditReviews: Record<string, unknown>[];
+  openInvoices: Record<string, unknown>[];
+}
+
+export const customerCrmService = {
+  async get360(customerId: string): Promise<Customer360> {
+    const { data } = await apiClient.get<Customer360>(`/customers/${customerId}/360`);
+    return data;
+  },
+  async getArSummary(customerId: string): Promise<CustomerArSummary> {
+    const { data } = await apiClient.get<CustomerArSummary>(`/customers/${customerId}/ar-summary`);
+    return data;
+  },
+  async checkCredit(customerId: string, amount = 0): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.get(`/customers/${customerId}/credit-check`, { params: { amount } });
+    return data;
+  },
+  async getContacts(customerId: string): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>(`/customers/${customerId}/contacts`);
+    return data;
+  },
+  async addContact(customerId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/customers/${customerId}/contacts`, payload);
+    return data;
+  },
+  async completeContact(contactId: string, outcome: string): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/customers/contacts/${contactId}/complete`, null, { params: { outcome } });
+    return data;
+  },
+  async getCreditReviews(customerId: string): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>(`/customers/${customerId}/credit-reviews`);
+    return data;
+  },
+  async addCreditReview(customerId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/customers/${customerId}/credit-reviews`, payload);
+    return data;
+  },
+  async decideCreditReview(reviewId: string, decision: string): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/customers/credit-reviews/${reviewId}/decide`, null, { params: { decision } });
+    return data;
+  },
+  async setCreditStatus(customerId: string, status: string, reason: string): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/customers/${customerId}/credit-status`, { status, reason });
+    return data;
+  },
+};
+
+export interface AccountingPeriod {
+  id: string;
+  periodCode: string;
+  startDateUtc: string;
+  endDateUtc: string;
+  isClosed: boolean;
+  closedAtUtc: string | null;
+  closedBy: string | null;
+  notes: string;
+}
+
+export interface ArAgingReport {
+  asOfUtc: string;
+  totalOutstandingVnd: number;
+  totalOverdueVnd: number;
+  customerCount: number;
+  buckets: { bucket: string; amountVnd: number; invoiceCount: number }[];
+  customers: { customerId: string; customerName: string; outstandingVnd: number; overdueVnd: number; maxOverdueDays: number; creditStatus: string }[];
+}
+
+export const accountingService = {
+  async getPeriods(): Promise<AccountingPeriod[]> {
+    const { data } = await apiClient.get<AccountingPeriod[]>('/accounting/periods');
+    return data;
+  },
+  async ensurePeriod(periodCode: string): Promise<AccountingPeriod> {
+    const { data } = await apiClient.post<AccountingPeriod>('/accounting/periods/ensure', { periodCode, notes: '' });
+    return data;
+  },
+  async closePeriod(periodCode: string, notes: string): Promise<AccountingPeriod> {
+    const { data } = await apiClient.post<AccountingPeriod>('/accounting/periods/close', { periodCode, notes });
+    return data;
+  },
+  async getArAging(asOf?: string): Promise<ArAgingReport> {
+    const { data } = await apiClient.get<ArAgingReport>('/accounting/ar-aging', { params: asOf ? { asOf } : {} });
+    return data;
+  },
+  async getJournal(periodCode: string): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>('/accounting/journal', { params: { periodCode } });
+    return data;
+  },
+  async postJournal(payload: { periodCode: string; description: string; debitAccount: string; creditAccount: string; amount: number }): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post('/accounting/journal', null, { params: payload });
+    return data;
+  },
+};
+
+export interface HrDashboard {
+  totalDrivers: number;
+  expiringDocuments: number;
+  expiredDocuments: number;
+  pendingLeaves: number;
+  pendingSwaps: number;
+  draftPayrolls: number;
+  openViolations: number;
+}
+
+export const hrService = {
+  async getDashboard(): Promise<HrDashboard> {
+    const { data } = await apiClient.get<HrDashboard>('/hr/dashboard');
+    return data;
+  },
+  async getExpiringDocuments(withinDays = 30): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>('/hr/documents/expiring', { params: { withinDays } });
+    return data;
+  },
+  async getContracts(driverId?: string): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>('/hr/contracts', { params: driverId ? { driverId } : {} });
+    return data;
+  },
+  async createContract(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post('/hr/contracts', payload);
+    return data;
+  },
+  async getDocuments(driverId?: string): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>('/hr/documents', { params: driverId ? { driverId } : {} });
+    return data;
+  },
+  async addDocument(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post('/hr/documents', payload);
+    return data;
+  },
+  async getLeaves(driverId?: string, status?: string): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>('/hr/leaves', { params: { ...(driverId ? { driverId } : {}), ...(status ? { status } : {}) } });
+    return data;
+  },
+  async createLeave(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post('/hr/leaves', payload);
+    return data;
+  },
+  async decideLeave(id: string, decision: string): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/hr/leaves/${id}/decide`, null, { params: { decision } });
+    return data;
+  },
+  async getSwaps(): Promise<Record<string, unknown>[]> {
+    const { data } = await apiClient.get<Record<string, unknown>[]>('/hr/shift-swaps');
+    return data;
+  },
+  async createSwap(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post('/hr/shift-swaps', payload);
+    return data;
+  },
+  async decideSwap(id: string, decision: string): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/hr/shift-swaps/${id}/decide`, null, { params: { decision } });
+    return data;
+  },
+  async approvePayroll(id: string): Promise<Record<string, unknown>> {
+    const { data } = await apiClient.post(`/hr/payrolls/${id}/approve`);
+    return data;
+  },
+};

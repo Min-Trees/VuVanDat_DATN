@@ -229,6 +229,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
       groupName: 'KHÁCH HÀNG & KINH DOANH',
       items: [
         { id: 'customers', label: 'Khách hàng', icon: <IconBuilding size={16} /> },
+        { id: 'customer360', label: 'Hồ sơ khách 360° / CRM', icon: <IconUser size={16} /> },
         { id: 'commerce', label: 'Hợp đồng & Bảng giá', icon: <IconFileText size={16} /> },
         { id: 'partners', label: 'Đối tác vận tải', icon: <IconTruck size={16} /> },
         { id: 'regulations', label: 'Tuyến & Giờ cấm tải', icon: <IconClock size={16} /> },
@@ -239,6 +240,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
       items: [
         { id: 'invoices', label: 'Hóa đơn & Công nợ', icon: <IconFileText size={16} /> },
         { id: 'finance', label: 'Chi phí & Quyết toán', icon: <IconSliders size={16} /> },
+        { id: 'accounting-ops', label: 'Kế toán: Kỳ & Sổ cái', icon: <IconFileText size={16} /> },
         { id: 'vetc', label: 'Đối soát Trạm BOT', icon: <IconMapPin size={16} /> },
       ],
     },
@@ -256,6 +258,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentTab, onTabChange, c
       items: [
         { id: 'pnl', label: 'Hiệu suất & Lãi lỗ P&L', icon: <IconFileText size={16} /> },
         { id: 'driver', label: 'Hiệu suất & Lương tài xế', icon: <IconUser size={16} /> },
+        { id: 'hr-ops', label: 'Nhân sự: Hợp đồng & Phép', icon: <IconUser size={16} /> },
         { id: 'subscriptions', label: 'Định mức & AI Copilot', icon: <IconRadio size={16} /> },
       ],
     },
