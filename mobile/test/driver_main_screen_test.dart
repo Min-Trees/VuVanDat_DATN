@@ -18,7 +18,8 @@ void main() {
     expect(find.text('VDBus Tài xế'), findsOneWidget);
     expect(find.textContaining('Nguyễn Văn Tuấn'), findsOneWidget);
     expect(find.textContaining('Xe: 43C-189.24'), findsOneWidget);
-    expect(find.text('Trực tuyến'), findsOneWidget);
+    expect(find.text('Trực tuyến'), findsNothing);
+    expect(find.byTooltip('Mô phỏng chạy xe'), findsOneWidget);
 
     // Trip details
     expect(find.text('Chuyến xe: CH-2026-0881'), findsOneWidget);

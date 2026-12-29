@@ -29,6 +29,11 @@ public class TelemetryDto
     public double Longitude { get; set; }
     public double SpeedKmh { get; set; }
     public double HeadingDegrees { get; set; }
+    /// <summary>
+    /// Quãng đường xe đã đi được tính từ GPS (km), do mobile tích lũy và gửi kèm
+    /// telemetry để backend cập nhật CurrentOdometerKm & Trip.ActualDistanceKm.
+    /// </summary>
+    public double TripDistanceKm { get; set; }
     public double? AccuracyMeters { get; set; }
     public int? BatteryPercent { get; set; }
     public string? NetworkStatus { get; set; }

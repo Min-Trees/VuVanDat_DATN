@@ -9,6 +9,7 @@ import '../core/theme/theme.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../services/route_service.dart';
+import 'driver_main_screen.dart' show NavLivePosition;
 
 /// Một điểm dừng trên tuyến điều hướng (lấy hàng / giao hàng).
 class NavWaypoint {
@@ -35,6 +36,7 @@ class TruckNavigationScreen extends StatefulWidget {
   final String? orderId;
   final String? vehicleId;
   final LatLng? initialPosition;
+  final ValueNotifier<NavLivePosition>? livePosition;
   final Future<void> Function(int legIndex, NavWaypoint? waypoint)?
   onStopArrived;
   final void Function(LatLng position, double speedKmh, double headingDegrees)?
@@ -51,6 +53,7 @@ class TruckNavigationScreen extends StatefulWidget {
     this.orderId,
     this.vehicleId,
     this.initialPosition,
+    this.livePosition,
     this.onStopArrived,
     this.onLocationChanged,
     this.waypoints = const [],
@@ -89,6 +92,12 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
   ); // Kho Vinamilk Đà Nẵng
 
   final MapController _mapController = MapController();
+
+  /// Lịch sử điểm xe đã đi (vẽ lại phần đường đã đi trên bản đồ).
+  final List<LatLng> _travelledPoints = [];
+  double _distanceTravelledKm = 0;
+  double _lastTravelledLat = 0;
+  double _lastTravelledLng = 0;
 
   /// Tuyến đường thật theo mạng lưới giao thông (OSRM), fallback đường thẳng
   /// khi offline. Refresh khi xe rời khỏi điểm đầu của tuyến > 200m.
@@ -185,19 +194,68 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialPosition != null) {
+    if (widget.livePosition != null) {
+      final live = widget.livePosition!.value;
+      _vehiclePosition = LatLng(live.lat, live.lng);
+      _vehicleSpeed = live.speedKmh;
+      _headingDegrees = live.headingDegrees;
+      _distanceTravelledKm = live.distanceKm;
+      _hasRealGps = true; // Dùng nguồn vị trí chung (GPS hoặc mô phỏng)
+      _lastTravelledLat = live.lat;
+      _lastTravelledLng = live.lng;
+      _travelledPoints.add(_vehiclePosition);
+      widget.livePosition!.addListener(_onSharedLivePosition);
+    } else if (widget.initialPosition != null) {
       _vehiclePosition = widget.initialPosition!;
     }
-    _startSimulation();
     unawaited(_initRealGps());
+    _startSimulation();
     unawaited(_loadRoute(force: true));
-    // Callback cap nhat state cua man hinh cha: phai goi sau frame build hien tai.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_pushLiveGpsUpdate());
     });
   }
 
+  /// Dong bo voi vi tri/toc do realtime cua man hinh chinh (GPS hoac Mo phong).
+  void _onSharedLivePosition() {
+    if (!mounted || widget.livePosition == null) return;
+    final live = widget.livePosition!.value;
+    setState(() {
+      _vehiclePosition = LatLng(live.lat, live.lng);
+      _vehicleSpeed = live.speedKmh;
+      if (live.headingDegrees.isFinite) _headingDegrees = live.headingDegrees;
+      _distanceTravelledKm = live.distanceKm;
+      _hasRealGps = true;
+      _appendTravelledPoint(live.lat, live.lng);
+      _updateDistanceAndEta();
+    });
+    _followVehicle();
+    unawaited(_loadRoute());
+  }
+
+  void _appendTravelledPoint(double lat, double lng) {
+    if (_travelledPoints.isNotEmpty) {
+      final last = _travelledPoints.last;
+      if (const Distance().as(LengthUnit.Meter, last, LatLng(lat, lng)) < 15) {
+        return;
+      }
+    }
+    _travelledPoints.add(LatLng(lat, lng));
+    if (_travelledPoints.length > 500) _travelledPoints.removeAt(0);
+  }
+
+  void _updateDistanceAndEta() {
+    final km = _route?.isRealRoad == true
+        ? _route!.distanceKm
+        : _distanceToTargetKm;
+    _distanceRemainingKm = km;
+    _minutesRemaining =
+        math.max(1, (km / math.max(8.0, _vehicleSpeed) * 60).ceil());
+    _isNearDestination = km <= 0.15;
+  }
+
   Future<void> _initRealGps() async {
+    if (widget.livePosition != null) return;
     final location = LocationService();
     await location.startListening();
     _gpsSubscription ??= location.positionStream.listen(_applyRealPosition);
@@ -207,22 +265,26 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
   }
 
   void _applyRealPosition(Position position) {
-    if (!mounted) return;
+    if (!mounted || widget.livePosition != null) return;
+    final distanceM = const Distance().as(
+      LengthUnit.Kilometer,
+      LatLng(_lastTravelledLat, _lastTravelledLng),
+      LatLng(position.latitude, position.longitude),
+    );
     setState(() {
       _vehiclePosition = LatLng(position.latitude, position.longitude);
       if (position.heading.isFinite) _headingDegrees = position.heading;
-      // Luôn dùng toc do GPS that, ke ca khi xe dung yen (speed = 0).
-      // Khong giu gia tri mo phong 48 km/h nhu truoc.
       if (position.speed.isFinite) {
         _vehicleSpeed = (position.speed * 3.6).clamp(0.0, 200.0);
       }
       _hasRealGps = true;
-      final km = _route?.isRealRoad == true
-          ? _route!.distanceKm
-          : _distanceToTargetKm;
-      _distanceRemainingKm = km;
-      _minutesRemaining = math.max(1, (km / math.max(8.0, _vehicleSpeed) * 60).ceil());
-      _isNearDestination = km <= 0.15;
+      if (_lastTravelledLat != 0 && distanceM > 0 && distanceM <= 10) {
+        _distanceTravelledKm += distanceM;
+      }
+      _lastTravelledLat = position.latitude;
+      _lastTravelledLng = position.longitude;
+      _appendTravelledPoint(position.latitude, position.longitude);
+      _updateDistanceAndEta();
     });
     _followVehicle();
     unawaited(_loadRoute());
@@ -230,9 +292,24 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
 
   @override
   void dispose() {
+    widget.livePosition?.removeListener(_onSharedLivePosition);
     _simTimer?.cancel();
     _gpsSubscription?.cancel();
     super.dispose();
+  }
+
+  /// Đồng bộ định kỳ với nguồn vị trí chung để cập nhật route/cập nhật telemetry.
+  void _startSimulation() {
+    _simTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (!mounted) return timer.cancel();
+      if (widget.livePosition != null) {
+        _onSharedLivePosition();
+        if (_gpsSyncTicks++ % 2 == 0) unawaited(_pushLiveGpsUpdate());
+      } else {
+        // Không có notifier: dùng GPS/route thực, không tự di chuyển giả.
+        _updateDistanceAndEta();
+      }
+    });
   }
 
   Future<void> _pushLiveGpsUpdate() async {
@@ -242,7 +319,8 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
       _headingDegrees,
     );
 
-    final vehicleId = widget.vehicleId ?? await ApiService.getVehicleId();
+    final vehicleId =
+        widget.vehicleId ?? await ApiService.ensureVehicleId();
     if (vehicleId == null || vehicleId.isEmpty || !mounted) return;
 
     await ApiService.ingestTelemetry({
@@ -251,59 +329,10 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
       'longitude': _vehiclePosition.longitude,
       'speedKmh': _vehicleSpeed.round(),
       'headingDegrees': _headingDegrees.round(),
+      'tripDistanceKm': double.parse(_distanceTravelledKm.toStringAsFixed(4)),
       'recordedAtUtc': DateTime.now().toUtc().toIso8601String(),
-      'isSimulated': !_hasRealGps,
-    });
-  }
-
-  void _startSimulation() {
-    _simTimer = Timer.periodic(const Duration(milliseconds: 800), (timer) {
-      if (!mounted) return;
-      _gpsSyncTicks++;
-      if (_distanceRemainingKm > 0.15) {
-        setState(() {
-          final target = _currentTarget;
-          final dLat = target.latitude - _vehiclePosition.latitude;
-          final dLng = target.longitude - _vehiclePosition.longitude;
-          if (dLat.abs() > 1e-6 || dLng.abs() > 1e-6) {
-            final rad = math.atan2(dLng, dLat);
-            final newHeading = (rad * 180 / math.pi + 360) % 360;
-            if (!_hasRealGps) _headingDegrees = newHeading;
-          }
-          if (!_hasRealGps) {
-            _vehiclePosition = LatLng(
-              _vehiclePosition.latitude + dLat * 0.08,
-              _vehiclePosition.longitude + dLng * 0.08,
-            );
-            final step = _isFastForwarding ? 1.8 : 0.2;
-            _distanceRemainingKm =
-                (_distanceRemainingKm - step).clamp(0.15, 50.0);
-            _minutesRemaining = (_distanceRemainingKm * 1.5).ceil();
-          } else {
-            // GPS that: cap nhat lai khoang cach va ETA thuc te
-            _distanceRemainingKm = _distanceToTargetKm;
-            _minutesRemaining = math.max(
-              1,
-              (_distanceRemainingKm / math.max(8.0, _vehicleSpeed) * 60).ceil(),
-            );
-          }
-          if (_distanceRemainingKm <= 0.8) {
-            _isNearDestination = true;
-          }
-        });
-        _followVehicle();
-      } else {
-        setState(() {
-          _isNearDestination = true;
-          _distanceRemainingKm = 0.1;
-          _minutesRemaining = 1;
-        });
-      }
-
-      if (_gpsSyncTicks % 4 == 0) {
-        unawaited(_pushLiveGpsUpdate());
-      }
-    });
+      'isSimulated': widget.livePosition?.value.simulated ?? !_hasRealGps,
+    }, bypassThrottle: true);
   }
 
   Future<void> _confirmArrival() async {
@@ -627,13 +656,20 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
               ),
               PolylineLayer(
                 polylines: [
-                  // Viền đậm để route_noi bat tren nen ban do
+                  // Đường xe đã đi (lịch sử thực tế)
+                  if (_travelledPoints.length > 1)
+                    Polyline(
+                      points: _travelledPoints,
+                      color: VDBusColors.textMuted.withValues(alpha: 0.85),
+                      strokeWidth: 7.0,
+                    ),
+                  // Viền đậm để route nổi bật trên nền bản đồ
                   Polyline(
                     points: _routePoints,
                     color: VDBusColors.primary.withValues(alpha: 0.35),
                     strokeWidth: 12.0,
                   ),
-                  // Đường đi con lai - mau xanh duong dieu huong
+                  // Đường đi còn lại - màu xanh dẫn đường
                   Polyline(
                     points: _routePoints,
                     color: VDBusColors.primary,
@@ -1010,9 +1046,18 @@ class _TruckNavigationScreenState extends State<TruckNavigationScreen> {
                       Row(
                         children: [
                           Text(
-                            '${_distanceRemainingKm.toStringAsFixed(1)} km',
+                            'Đã đi ${_distanceTravelledKm.toStringAsFixed(2)} km',
                             style: const TextStyle(
-                              fontSize: 18,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: VDBusColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Còn ${_distanceRemainingKm.toStringAsFixed(1)} km',
+                            style: const TextStyle(
+                              fontSize: 16,
                               fontWeight: FontWeight.bold,
                               color: VDBusColors.primary,
                             ),

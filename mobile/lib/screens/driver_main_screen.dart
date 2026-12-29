@@ -92,6 +92,18 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   Timer? _gpsRetryTimer;
   Timer? _gpsHeartbeatTimer;
   DateTime? _lastGpsPushAt;
+  DateTime? _lastPositionAtUtc;
+  double? _lastPositionLat;
+  double? _lastPositionLng;
+
+  /// Quãng đường đã đi được tích lũy trong phiên chạy (km), đẩy lên backend
+  /// để cập nhật CurrentOdometerKm & Trip.ActualDistanceKm realtime.
+  double _tripDistanceKm = 0;
+
+  /// Vị trí/tốc độ realtime chia sẻ với màn hình dẫn đường (GPS hoặc mô phỏng).
+  final ValueNotifier<NavLivePosition> navLivePosition = ValueNotifier(
+    const NavLivePosition(16.0712, 108.1495, 0, 0, 0),
+  );
 
   /// Mô phỏng chạy xe ngay trong app: bật/tắt bằng nút trên màn hình.
   /// Khi bật, timer 3s tự sinh tọa độ + tốc độ thực tế và đẩy thẳng lên
@@ -366,6 +378,27 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     }
   }
 
+  /// Tích lũy quãng đường (km) giữa 2 toạ độ liên tiếp, chỉ cộng khi hợp lệ
+  /// (<= 10 km / bước để loại nhiễu nhảy GPS).
+  double _accumulateDistance(double lat, double lng, DateTime atUtc) {
+    if (_lastPositionLat != null &&
+        _lastPositionLng != null &&
+        _lastPositionAtUtc != null) {
+      final secs = atUtc.difference(_lastPositionAtUtc!).inSeconds;
+      if (secs > 0 && secs <= 60) {
+        final d = _distanceMeters(
+          _SimWaypoint(_lastPositionLat!, _lastPositionLng!),
+          _SimWaypoint(lat, lng),
+        ) / 1000.0;
+        if (d > 0 && d <= 10) _tripDistanceKm += d;
+      }
+    }
+    _lastPositionLat = lat;
+    _lastPositionLng = lng;
+    _lastPositionAtUtc = atUtc;
+    return _tripDistanceKm;
+  }
+
   Future<void> _pushSimulatedTelemetry({double? speedOverride}) async {
     final vehicleId = _vehicleId ?? await ApiService.ensureVehicleId();
     if (vehicleId == null || vehicleId.isEmpty || !mounted) return;
@@ -393,16 +426,29 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     }
 
     // Tinh huong di tu tien do toa do
+    final recordedAt = DateTime.now().toUtc();
+    final totalKm = _accumulateDistance(_simulatedLat, _simulatedLng, recordedAt);
+    navLivePosition.value = NavLivePosition(
+      _simulatedLat,
+      _simulatedLng,
+      speedOverride ?? _simulatedSpeedKmh,
+      _simulatedHeading,
+      totalKm,
+      simulated: true,
+    );
     final payload = <String, dynamic>{
       'vehicleId': vehicleId,
       'latitude': double.parse(_simulatedLat.toStringAsFixed(6)),
       'longitude': double.parse(_simulatedLng.toStringAsFixed(6)),
       'speedKmh': (speedOverride ?? _simulatedSpeedKmh).round(),
       'headingDegrees': _simulatedHeading.round(),
+      'tripDistanceKm': double.parse(
+        totalKm.toStringAsFixed(4),
+      ),
       'accuracyMeters': 5.0,
       'batteryPercent': 85,
       'networkStatus': '4G',
-      'recordedAtUtc': DateTime.now().toUtc().toIso8601String(),
+      'recordedAtUtc': recordedAt.toIso8601String(),
       'isSimulated': true,
     };
 
@@ -479,7 +525,22 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     );
     if (base == null) return;
     _lastGpsPushAt = DateTime.now();
-    final payload = {'vehicleId': vehicleId, ...base};
+    final recordedAt = DateTime.now().toUtc();
+    final lat = base['latitude'] as double;
+    final lng = base['longitude'] as double;
+    final totalKm = _accumulateDistance(lat, lng, recordedAt);
+    navLivePosition.value = NavLivePosition(
+      lat,
+      lng,
+      (base['speedKmh'] as num?)?.toDouble() ?? 0,
+      (base['headingDegrees'] as num?)?.toDouble() ?? 0,
+      totalKm,
+    );
+    final payload = {
+      'vehicleId': vehicleId,
+      ...base,
+      'tripDistanceKm': double.parse(totalKm.toStringAsFixed(4)),
+    };
     final result = await ApiService.ingestTelemetry(payload);
     if (!result.isSuccess &&
         result.statusCode != 401 &&
@@ -966,6 +1027,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           orderId: _trip.orderId,
           vehicleId: _vehicleId,
           initialPosition: LatLng(_liveLat, _liveLng),
+          livePosition: navLivePosition,
           waypoints: waypoints,
           onLocationChanged: (pos, speed, heading) {
             if (!mounted) return;
@@ -2275,6 +2337,15 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                               : VDBusColors.successText,
                         ),
                       ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Đã đi ${_tripDistanceKm.toStringAsFixed(2)} km',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: VDBusColors.primary,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -2855,4 +2926,23 @@ class _SimWaypoint {
   final double lat;
   final double lng;
   const _SimWaypoint(this.lat, this.lng);
+}
+
+/// Trạng thái vị trí realtime dùng chung giữa màn hình tài xế và dẫn đường.
+class NavLivePosition {
+  final double lat;
+  final double lng;
+  final double speedKmh;
+  final double headingDegrees;
+  final double distanceKm;
+  final bool simulated;
+
+  const NavLivePosition(
+    this.lat,
+    this.lng,
+    this.speedKmh,
+    this.headingDegrees,
+    this.distanceKm, {
+    this.simulated = false,
+  });
 }

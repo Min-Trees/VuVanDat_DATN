@@ -400,6 +400,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<TelemetryRecord>(b =>
         {
             b.HasKey(t => t.Id);
+            b.Property(t => t.TripDistanceKm).HasPrecision(12, 4);
             b.HasIndex(t => new { t.TenantId, t.VehicleId, t.RecordedAtUtc });
             b.HasQueryFilter(t => (!_currentTenantService.TenantId.HasValue || t.TenantId == _currentTenantService.TenantId.Value) && !t.IsDeleted);
         });

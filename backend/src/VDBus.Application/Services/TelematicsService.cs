@@ -103,6 +103,7 @@ public class TelematicsService : ITelematicsService
             Longitude = telemetry.Longitude,
             SpeedKmh = telemetry.SpeedKmh,
             HeadingDegrees = telemetry.HeadingDegrees,
+            TripDistanceKm = telemetry.TripDistanceKm,
             AccuracyMeters = telemetry.AccuracyMeters,
             BatteryPercent = telemetry.BatteryPercent,
             NetworkStatus = telemetry.NetworkStatus,
@@ -116,14 +117,38 @@ public class TelematicsService : ITelematicsService
 
         _context.TelemetryRecords.Add(record);
 
-        // Update vehicle live position
+        // Tính quãng đường tích lũy từ 2 điểm GPS liên tiếp nếu client không gửi sẵn.
+        if (telemetry.TripDistanceKm <= 0)
+        {
+            telemetry.TripDistanceKm = await ComputeTripDistanceAsync(telemetry, ct);
+        }
+
+        // Update vehicle live position + odometer
         var vehicle = await _context.Vehicles.FirstOrDefaultAsync(v => v.Id == telemetry.VehicleId, ct);
         if (vehicle != null)
         {
             vehicle.CurrentLocationLat = telemetry.Latitude;
             vehicle.CurrentLocationLng = telemetry.Longitude;
             vehicle.LastLocationUpdateUtc = telemetry.RecordedAtUtc;
+            if (telemetry.TripDistanceKm > 0)
+            {
+                vehicle.CurrentOdometerKm += (decimal)telemetry.TripDistanceKm;
+            }
             telemetry.LicensePlate = vehicle.LicensePlate;
+        }
+
+        // Cộng dồn quãng đường thực tế vào chuyến đi đang hoạt động
+        if (telemetry.TripDistanceKm > 0)
+        {
+            var activeTrip = await _context.Trips
+                .Where(t => t.VehicleId == telemetry.VehicleId &&
+                            (t.Status == TripStatus.InProgress || t.Status == TripStatus.Scheduled))
+                .OrderByDescending(t => t.StartTimeUtc)
+                .FirstOrDefaultAsync(ct);
+            if (activeTrip != null)
+            {
+                activeTrip.ActualDistanceKm += (decimal)telemetry.TripDistanceKm;
+            }
         }
 
         await _context.SaveChangesAsync(ct);
@@ -184,6 +209,36 @@ public class TelematicsService : ITelematicsService
         return kmh > 0 && kmh <= 200 ? Math.Round(kmh) : null;
     }
 
+    /// <summary>
+    /// Tính quãng đường (km) giữa 2 điểm telemetry liên tiếp của cùng xe.
+    /// </summary>
+    private async Task<double> ComputeTripDistanceAsync(
+        TelemetryDto telemetry,
+        CancellationToken ct)
+    {
+        var previous = await _context.TelemetryRecords
+            .AsNoTracking()
+            .Where(t => t.VehicleId == telemetry.VehicleId)
+            .OrderByDescending(t => t.RecordedAtUtc)
+            .FirstOrDefaultAsync(ct);
+        if (previous == null) return 0;
+
+        var seconds = (telemetry.RecordedAtUtc - previous.RecordedAtUtc).TotalSeconds;
+        if (seconds <= 0 || seconds > 60) return 0;
+
+        const double earthRadiusKm = 6371.0;
+        double ToRad(double d) => d * Math.PI / 180.0;
+        var dLat = ToRad(telemetry.Latitude - previous.Latitude);
+        var dLng = ToRad(telemetry.Longitude - previous.Longitude);
+        var lat1 = ToRad(previous.Latitude);
+        var lat2 = ToRad(telemetry.Latitude);
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos(lat1) * Math.Cos(lat2) * Math.Sin(dLng / 2) * Math.Sin(dLng / 2);
+        var distKm = 2 * earthRadiusKm * Math.Asin(Math.Sqrt(Math.Min(1, a)));
+        // Loại nhiễu nhảy tọa độ (> 10 km trong 60s)
+        return distKm > 0 && distKm <= 10 ? Math.Round(distKm, 4) : 0;
+    }
+
     public async Task<IReadOnlyList<TelemetryDto>> GetLatestFleetLocationsAsync(CancellationToken ct = default)
     {
         var tenantId = _currentTenantService?.TenantId;
@@ -215,6 +270,7 @@ public class TelematicsService : ITelematicsService
                 Latitude = v.CurrentLocationLat ?? 16.074,
                 Longitude = v.CurrentLocationLng ?? 108.153,
                 SpeedKmh = latestRecord?.SpeedKmh ?? 0,
+                TripDistanceKm = latestRecord?.TripDistanceKm ?? 0,
                 HeadingDegrees = latestRecord?.HeadingDegrees ?? 0,
                 TemperatureCelsius = latestRecord?.TemperatureCelsius,
                 FuelLevelPercentage = latestRecord?.FuelLevelPercentage,

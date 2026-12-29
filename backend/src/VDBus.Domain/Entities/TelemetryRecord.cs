@@ -15,6 +15,7 @@ public class TelemetryRecord : BaseEntity, ITenantEntity
     public double Longitude { get; set; }
     public double SpeedKmh { get; set; }
     public double HeadingDegrees { get; set; }
+    public double TripDistanceKm { get; set; } // Quãng đường tích lũy giữa 2 lần gửi (km)
     public double? AccuracyMeters { get; set; }
     public int? BatteryPercent { get; set; }
     public string? NetworkStatus { get; set; }
