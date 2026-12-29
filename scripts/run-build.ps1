@@ -1,14 +1,20 @@
 ﻿# =============================================================================
-# VDBUS - RUN BUILD (WEB ADMIN)
+# VDBUS - RUN QUICK (DB + SEED + BACKEND + WEB ADMIN + DUMP & PUSH)
 # =============================================================================
-# Mục đích: chuẩn bị đầy đủ hạ tầng dữ liệu, build va chay Web Admin (:3010).
-# Không tu dong mo Android emulator / app mobile (se chay tren Android Studio).
-# Dung de dam bao luon co: DB -> Backend API -> SignalR -> Web Admin san sang
-# truoc khi tai xe mo app va day du lieu GPS len.
+# Luong chay nhanh 1 lenh:
+#   1. Kiem tra / khoi dong PostgreSQL (:5432)
+#   2. Nap seed database (pg_restore tu file dump co san, hoac cac file seed SQL)
+#   3. Build & chay Backend API (:5000) + SignalR /hubs/telematics
+#   4. Build & chay Web Admin (:3010)
+#   5. Dump lai database (bao gom telemetry realtime) -> commit & push len git
+#
+# Khong tu dong mo Android emulator / app mobile (chay tren Android Studio).
 #
 # Cach dung:
 #   powershell -ExecutionPolicy Bypass -File scripts\run-build.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\run-build.ps1 -Port 3010
+#   powershell -ExecutionPolicy Bypass -File scripts\run-build.ps1 -SkipBuild
+#   powershell -ExecutionPolicy Bypass -File scripts\run-build.ps1 -NoPush
+#   powershell -ExecutionPolicy Bypass -File scripts\run-build.ps1 -SeedSql   # seed bang SQL thay vi dump
 # =============================================================================
 
 [CmdletBinding()]
@@ -16,13 +22,22 @@ param(
     [int]$Port = 3010,
     [int]$ApiPort = 5000,
     [string]$DbPassword = 'vdbus_secret_password_change_in_prod',
-    [switch]$SkipBuild
+    [string]$DbName = 'vdbus_logistics',
+    [string]$DbUser = 'vdbus_admin',
+    [string]$PgBin = 'C:\Program Files\PostgreSQL\17\bin',
+    [switch]$SkipBuild,
+    [switch]$SkipSeed,
+    [switch]$SeedSql,   # dung cac file scripts\seed-*.sql thay vi pg_restore
+    [switch]$NoPush,    # chi tao dump + commit local, khong push
+    [string]$CommitMessage = 'chore(seed): update seeded database dump'
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Logs = Join-Path $Root 'logs'
+$Backups = Join-Path $Root 'backups'
 if (-not (Test-Path $Logs)) { New-Item -ItemType Directory -Path $Logs -Force | Out-Null }
+if (-not (Test-Path $Backups)) { New-Item -ItemType Directory -Path $Backups -Force | Out-Null }
 
 function Test-Port([int]$p) {
     $c = New-Object Net.Sockets.TcpClient
@@ -42,32 +57,75 @@ if (Test-Path $localEnv) {
     }
 }
 
+# Tim cac cong cu PostgreSQL
+$psql = @((Get-Command psql.exe -ErrorAction SilentlyContinue).Source, (Join-Path $PgBin 'psql.exe')) |
+    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$pgDump = @((Get-Command pg_dump.exe -ErrorAction SilentlyContinue).Source, (Join-Path $PgBin 'pg_dump.exe')) |
+    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$pgRestore = @((Get-Command pg_restore.exe -ErrorAction SilentlyContinue).Source, (Join-Path $PgBin 'pg_restore.exe')) |
+    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $psql) { throw 'Khong tim thay psql.exe' }
+$env:PGPASSWORD = $DbPassword
+$dbArgs = @('-h', 'localhost', '-p', '5432', '-U', $DbUser, '-d', $DbName)
+
+# Chon file dump seed moi nhat (mac dinh uu tien ban da push len git)
+function Get-LatestSeedDump {
+    Get-ChildItem -Path $Backups -Filter '*.dump' -File |
+        Where-Object { $_.Name -like '*seed*' -or $_.Name -like '*vdbus_logistics*' } |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+}
+
 # ------------------------------------------------------------------ 1. DB
-Write-Step '1/4 Kiem tra PostgreSQL (:5432)'
+Write-Step '1/5 Kiem tra PostgreSQL (:5432)'
 $pgSvc = Get-Service -Name 'postgresql-x64-*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $pgSvc) { throw 'Khong tim thay dich vu PostgreSQL.' }
 if ($pgSvc.Status -ne 'Running') { Start-Service $pgSvc.Name; Write-Ok "Da bat $($pgSvc.Name)" }
 else { Write-Ok "PostgreSQL dang chay ($($pgSvc.Name))" }
 
-$psqlCandidates = @(
-    (Get-Command psql.exe -ErrorAction SilentlyContinue).Source,
-    'C:\Program Files\PostgreSQL\17\bin\psql.exe'
-)
-$psql = $psqlCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if (-not $psql) { throw 'Khong tim thay psql.exe' }
-$env:PGPASSWORD = $DbPassword
-$tables = & $psql -h localhost -U vdbus_admin -d vdbus_logistics -At `
-    -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>&1
-if ($LASTEXITCODE -ne 0 -or [int]$tables -lt 50) {
-    Write-Warn 'Schema chua san sang - se duoc backend tao tu dong luc khoi dong.'
-} else {
-    Write-Ok "Schema san sang ($tables bang)"
+$dbOk = & $psql @dbArgs -At -c 'SELECT 1' 2>&1
+if ($LASTEXITCODE -ne 0) {
+    Write-Warn "Chua co DB/role $DbName - dang chay scripts\setup-local-db.sql..."
+    $env:PGPASSWORD = 'postgres'
+    & $psql -h localhost -p 5432 -U postgres -v ON_ERROR_STOP=1 `
+        -f (Join-Path $PSScriptRoot 'setup-local-db.sql') 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Setup DB that bai.' }
+    $env:PGPASSWORD = $DbPassword
 }
+$tables = & $psql @dbArgs -At -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>&1
+Write-Ok "Schema san sang ($tables bang)"
 
-# ------------------------------------------------------------------ 2. BACKEND
-Write-Step "2/4 Dam bao Backend API (:${ApiPort}) + SignalR /hubs/telematics
-           (build & chay truc tiep VDBus.Api.dll de luon dung code moi nhat)"
-# Don cac instance cu (dotnet run / VDBus.Api.exe) de tranh chay song song 2 ban code cu/moi
+# ------------------------------------------------------------------ 2. SEED
+if (-not $SkipSeed) {
+    Write-Step '2/5 Nap seed database'
+    $seedDump = Get-LatestSeedDump
+    if (-not $SeedSql -and $pgRestore -and $seedDump) {
+        Write-Host "    -> Khoi phuc tu $($seedDump.Name) (pg_restore --clean --if-exists)" -ForegroundColor White
+        $restoreResult = & $pgRestore @dbArgs --clean --if-exists --no-owner --no-privileges $seedDump.FullName 2>&1
+        $restoreErrors = @($restoreResult | Select-String -Pattern 'error:|FATAL')
+        if ($LASTEXITCODE -ne 0 -or $restoreErrors.Count -gt 0) {
+            $restoreErrors | Select-Object -First 10 | Write-Warn
+            Write-Warn 'pg_restore co loi - tiep tuc de backend kiem tra schema'
+        } else { Write-Ok "Da nap seed tu $($seedDump.Name)" }
+    } else {
+        $seedOrder = @(
+            'seed-master-data.sql', 'seed-incidents.sql', 'seed-business-real.sql',
+            'seed-fleet-real.sql', 'seed-gaps.sql', 'seed-business-upgrade.sql'
+        )
+        foreach ($f in $seedOrder) {
+            $path = Join-Path $PSScriptRoot $f
+            if (-not (Test-Path $path)) { continue }
+            Write-Host "    -> $f" -ForegroundColor White
+            & $psql @dbArgs -v ON_ERROR_STOP=1 -f $path 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Warn "$f co loi - bo qua (idempotent)" }
+        }
+        $fixMojibake = Join-Path $PSScriptRoot 'fix-mojibake.sql'
+        if (Test-Path $fixMojibake) { & $psql @dbArgs -v ON_ERROR_STOP=1 -f $fixMojibake 2>&1 | Out-Null }
+        Write-Ok 'Da nap seed tu cac file SQL'
+    }
+} else { Write-Warn 'Bo qua buoc seed (-SkipSeed)' }
+
+# ------------------------------------------------------------------ 3. BACKEND
+Write-Step "3/5 Dam bao Backend API (:${ApiPort}) + SignalR /hubs/telematics"
 Get-CimInstance Win32_Process | Where-Object {
     ($_.Name -eq 'dotnet.exe' -and $_.CommandLine -like '*VDBus.Api*' -and $_.CommandLine -like '*--urls*') -or
     ($_.Name -eq 'VDBus.Api.exe')
@@ -97,24 +155,17 @@ for ($i = 0; $i -lt 60; $i++) {
 if (-not $ready) { throw "Backend khong khoi dong duoc trong 120s. Xem logs\backend.err.log" }
 Write-Ok "Backend API san sang tai http://localhost:$ApiPort"
 
-# Kiem tra luong du lieu (co the co san khong can seed lai)
-$loginOk = $false
 try {
     $body = @{ email = 'admin@vdbus.vn'; password = 'AdminPassword123!' } | ConvertTo-Json
     $auth = Invoke-RestMethod -Method Post -Uri "http://localhost:$ApiPort/api/v1/auth/login" `
         -ContentType 'application/json' -Body $body -TimeoutSec 15
-    $loginOk = [bool]$auth.accessToken
-} catch {}
-if ($loginOk) {
     $live = Invoke-RestMethod -Uri "http://localhost:$ApiPort/api/v1/telematics/fleet-live" `
         -Headers @{ Authorization = "Bearer $($auth.accessToken)" } -TimeoutSec 20
     Write-Ok "Du lieu fleet-live san sang ($($live.Count) xe)"
-} else {
-    Write-Warn 'Chua dang nhap duoc API - kiem tra seed/backend log.'
-}
+} catch { Write-Warn 'Chua dang nhap duoc API - kiem tra logs\backend.err.log' }
 
-# ------------------------------------------------------------------ 3. BUILD WEB ADMIN
-Write-Step "3/4 Build Web Admin"
+# ------------------------------------------------------------------ 4. WEB ADMIN
+Write-Step "4/5 Build & chay Web Admin tai http://localhost:$Port"
 if (-not $SkipBuild) {
     Push-Location (Join-Path $Root 'web\admin')
     try {
@@ -124,8 +175,6 @@ if (-not $SkipBuild) {
     } finally { Pop-Location }
 } else { Write-Warn 'Bo qua buoc build theo tham so -SkipBuild' }
 
-# ------------------------------------------------------------------ 4. RUN WEB ADMIN
-Write-Step "4/4 Chay Web Admin tai http://localhost:$Port"
 $existing = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($existing) {
     Write-Ok "Web Admin da chay san tai port $Port"
@@ -148,4 +197,39 @@ if ($existing) {
     Write-Ok "Web Admin da san sang: http://localhost:$Port"
 }
 
-Write-Host "`n[VDBUS] RUN BUILD HOAN TAT. Mo Android Studio va chay app tai xe - du lieu se dong bo ve http://localhost:$Port" -ForegroundColor Green
+# ------------------------------------------------------------------ 5. DUMP + PUSH
+Write-Step '5/5 Dump seed database -> commit & push git'
+if (-not $pgDump) { Write-Warn 'Khong tim thay pg_dump.exe - bo qua dump/push' }
+else {
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $dumpPath = Join-Path $Backups "vdbus_logistics_seed_$stamp.dump"
+    & $pgDump @dbArgs -Fc -Z 6 -f $dumpPath 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $dumpPath)) { throw 'pg_dump that bai.' }
+    Write-Ok "Da dump: $dumpPath ($([Math]::Round((Get-Item $dumpPath).Length / 1MB, 2)) MB)"
+
+    Push-Location $Root
+    try {
+        # Giu cac ban seed gan nhat (toi da 3) de repo khong phinh to
+        Get-ChildItem $Backups -Filter 'vdbus_logistics_seed_*.dump' -File |
+            Sort-Object LastWriteTime -Descending | Select-Object -Skip 3 |
+            ForEach-Object { Remove-Item $_.FullName -Force }
+
+        $rel = $dumpPath.Substring($Root.Length + 1).Replace('\', '/')
+        git add -- $rel 2>&1 | Out-Null
+        $staged = git diff --cached --name-only -- $rel
+        if ($staged) {
+            git commit -m "$CommitMessage" 2>&1 | Out-Null
+            Write-Ok "Da commit $rel"
+            if (-not $NoPush) {
+                $pushOut = git push origin HEAD 2>&1
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warn ($pushOut | Where-Object { $_ -is [string] -and $_ -match 'error|rejected|failed|timed out|could not' } | Select-Object -First 3)
+                    throw 'git push that bai.'
+                }
+                Write-Ok 'Da push len origin'
+            } else { Write-Warn 'Bo qua push (-NoPush)' }
+        } else { Write-Ok 'Khong co thay doi seed de commit' }
+    } finally { Pop-Location }
+}
+
+Write-Host "`n[VDBUS] RUN QUICK HOAN TAT. Mo Android Studio va chay app tai xe - du lieu se dong bo ve http://localhost:$Port" -ForegroundColor Green
