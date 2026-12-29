@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import '../core/sync/sync_queue.dart';
@@ -84,6 +85,31 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   Timer? _gpsHeartbeatTimer;
   DateTime? _lastGpsPushAt;
 
+  /// Mô phỏng chạy xe ngay trong app: bật/tắt bằng nút trên màn hình.
+  /// Khi bật, timer 3s tự sinh tọa độ + tốc độ thực tế và đẩy thẳng lên
+  /// backend -> SignalR -> Web Admin, không cần adb hay script ngoài.
+  bool _isSimulating = false;
+  Timer? _simulationTimer;
+  int _simulationTick = 0;
+  double _simulatedSpeedKmh = 0;
+  double _simulatedLat = 16.0712;
+  double _simulatedLng = 108.1495;
+  double _simulatedHeading = 90;
+
+  /// Đường mô phỏng quanh Đà Nẵng (QL1A / Nguyễn Văn Linh → Ngô Quyền → Tôn Đức Thắng).
+  static const List<_SimWaypoint> _simRoute = [
+    _SimWaypoint(16.0712, 108.1495),
+    _SimWaypoint(16.0670, 108.1610),
+    _SimWaypoint(16.0625, 108.1725),
+    _SimWaypoint(16.0580, 108.1840),
+    _SimWaypoint(16.0588, 108.1960),
+    _SimWaypoint(16.0630, 108.2050),
+    _SimWaypoint(16.0695, 108.1990),
+    _SimWaypoint(16.0730, 108.1860),
+    _SimWaypoint(16.0735, 108.1720),
+    _SimWaypoint(16.0712, 108.1495),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +123,10 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
   /// Nạp id tài xế / phương tiện đã lưu từ phiên đăng nhập.
   Future<void> _loadSessionIds() async {
+    // Đảm bảo luôn có phiên hợp lệ khi chạy trực tiếp từ Android Studio
+    // (cài mới / xóa dữ liệu / hết hạn refresh token).
+    await ApiService.ensureDriverSession();
+
     var driverId = await ApiService.getDriverId();
     var vehicleId = await ApiService.getVehicleId();
 
@@ -107,7 +137,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     if (vehicleId == null || vehicleId.isEmpty) {
       await ApiService.resolveDriverVehicle(driverId);
       driverId = await ApiService.getDriverId();
-      vehicleId = await ApiService.getVehicleId();
+      vehicleId = await ApiService.ensureVehicleId();
     }
     final driverName = await ApiService.getDriverName();
     final plate = await ApiService.getVehicleLicensePlate();
@@ -233,13 +263,177 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
   void _onGpsPosition(Position position) {
     if (!mounted) return;
+    // Dang mo phong thi khong de GPS that (xe dung yen) de toc do ve 0.
+    if (_isSimulating) return;
     final now = DateTime.now();
     if (!LocationService.shouldPush(_lastGpsPushAt, now)) return;
     unawaited(_pushRealtimeTelemetry(position));
   }
 
+  // ---------------------------------------------------------------------------
+  // MO PHONG CHAY XE REALTIME (nut tren giao dien)
+  // ---------------------------------------------------------------------------
+
+  void _toggleSimulation() {
+    if (_isSimulating) {
+      _stopSimulation();
+      return;
+    }
+    _startSimulation();
+  }
+
+  void _startSimulation() {
+    // Khoi dong tu vi tri GPS hien co neu co, de khong nhay toa do dot ngot.
+    final last = LocationService().lastPosition;
+    if (last != null) {
+      _simulatedLat = last.latitude;
+      _simulatedLng = last.longitude;
+      _simulatedHeading = last.heading.isFinite && last.heading > 0 ? last.heading : 90;
+    } else {
+      _simulatedLat = _simRoute.first.lat;
+      _simulatedLng = _simRoute.first.lng;
+    }
+    _simulationTick = 0;
+    _simulatedSpeedKmh = 42;
+    _isSimulating = true;
+    _simulationTimer?.cancel();
+    // Gui ngay 1 goi de Web Admin thay toc do doi ngay sau khi bam nut.
+    _pushSimulatedTelemetry();
+    _simulationTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted) {
+        _stopSimulation();
+        return;
+      }
+      _pushSimulatedTelemetry();
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Đang mô phỏng chạy xe — tốc độ & GPS cập nhật realtime lên Web Admin.'),
+        backgroundColor: VDBusColors.primary,
+      ),
+    );
+  }
+
+  void _stopSimulation() {
+    _simulationTimer?.cancel();
+    _simulationTimer = null;
+    if (!_isSimulating) return;
+    _isSimulating = false;
+    _simulatedSpeedKmh = 0;
+    // Guimot goi toc do 0 tai vi tri hien tai de Web Admin khong giu toc do cu.
+    _pushSimulatedTelemetry(speedOverride: 0);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đã dừng mô phỏng, trở lại dữ liệu GPS thực.'),
+          backgroundColor: VDBusColors.textMuted,
+        ),
+      );
+    }
+  }
+
+  Future<void> _pushSimulatedTelemetry({double? speedOverride}) async {
+    final vehicleId = _vehicleId ?? await ApiService.ensureVehicleId();
+    if (vehicleId == null || vehicleId.isEmpty || !mounted) return;
+
+    if (speedOverride == null) {
+      _simulationTick++;
+      // Toc do tang dan 42 -> 68 km/h co dao dong nhe, luon > 0.
+      final base = 42 + (_simulationTick % 9) * 3;
+      _simulatedSpeedKmh = base.toDouble();
+
+      // Tinh toa do moi theo huong di tren duong mo phong (moi buoc ~35m / 3s ~ 42km/h).
+      _advanceSimulationPosition();
+
+      // Cap nhat thanh toc do tren UI (cockpit) ma khong can doi GPS that.
+      if (mounted) {
+        setState(() {
+          _telemetry = {
+            ...?_telemetry,
+            'speedKmh': _simulatedSpeedKmh,
+            'latitude': _simulatedLat,
+            'longitude': _simulatedLng,
+          };
+        });
+      }
+    }
+
+    // Tinh huong di tu tien do toa do
+    final payload = <String, dynamic>{
+      'vehicleId': vehicleId,
+      'latitude': double.parse(_simulatedLat.toStringAsFixed(6)),
+      'longitude': double.parse(_simulatedLng.toStringAsFixed(6)),
+      'speedKmh': (speedOverride ?? _simulatedSpeedKmh).round(),
+      'headingDegrees': _simulatedHeading.round(),
+      'accuracyMeters': 5.0,
+      'batteryPercent': 85,
+      'networkStatus': '4G',
+      'recordedAtUtc': DateTime.now().toUtc().toIso8601String(),
+      'isSimulated': true,
+    };
+
+    _lastGpsPushAt = DateTime.now();
+    final result = await ApiService.ingestTelemetry(payload);
+    if (!result.isSuccess &&
+        result.statusCode != 401 &&
+        result.statusCode != 403 &&
+        result.data?['throttled'] != true &&
+        mounted) {
+      await SyncQueueService().enqueue(
+        actionType: SyncAction.ingestTelemetry,
+        payload: payload,
+      );
+    }
+  }
+
+  void _advanceSimulationPosition() {
+    final current = _SimWaypoint(_simulatedLat, _simulatedLng);
+    // Tim waypoint tiep theo tren route, nhay sang khi da toi gan (< 80m).
+    var targetIndex = 0;
+    var bestDistance = double.infinity;
+    for (var i = 0; i < _simRoute.length; i++) {
+      final d = _distanceMeters(current, _simRoute[i]);
+      if (d < bestDistance) {
+        bestDistance = d;
+        targetIndex = i;
+      }
+    }
+    final target = _simRoute[(targetIndex + 1) % _simRoute.length];
+    final total = _distanceMeters(current, target);
+    if (total < 1) return;
+    _simulatedHeading = _bearingDegrees(current, target);
+
+    // Quang duong moi sau 3s: speed km/h * (3/3600) * 1000 met
+    final stepMeters = _simulatedSpeedKmh * 1000.0 * 3.0 / 3600.0;
+    final ratio = (stepMeters / total).clamp(0.0, 1.0);
+    _simulatedLat += (target.lat - current.lat) * ratio;
+    _simulatedLng += (target.lng - current.lng) * ratio;
+  }
+
+  static double _distanceMeters(_SimWaypoint a, _SimWaypoint b) {
+    const earthRadius = 6371000.0;
+    final dLat = (b.lat - a.lat) * 3.141592653589793 / 180.0;
+    final dLng = (b.lng - a.lng) * 3.141592653589793 / 180.0;
+    final lat1 = a.lat * 3.141592653589793 / 180.0;
+    final lat2 = b.lat * 3.141592653589793 / 180.0;
+    final h = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1) * math.cos(lat2) * math.sin(dLng / 2) * math.sin(dLng / 2);
+    return 2 * earthRadius * math.asin(math.sqrt(math.min(1.0, h)));
+  }
+
+  static double _bearingDegrees(_SimWaypoint a, _SimWaypoint b) {
+    final lat1 = a.lat * 3.141592653589793 / 180.0;
+    final lat2 = b.lat * 3.141592653589793 / 180.0;
+    final dLng = (b.lng - a.lng) * 3.141592653589793 / 180.0;
+    final y = math.sin(dLng) * math.cos(lat2);
+    final x = math.cos(lat1) * math.sin(lat2) -
+        math.sin(lat1) * math.cos(lat2) * math.cos(dLng);
+    return (math.atan2(y, x) * 180.0 / 3.141592653589793 + 360) % 360;
+  }
+
   Future<void> _pushRealtimeTelemetry(Position position) async {
-    final vehicleId = _vehicleId ?? await ApiService.getVehicleId();
+    final vehicleId = _vehicleId ?? await ApiService.ensureVehicleId();
     if (vehicleId == null || vehicleId.isEmpty || !mounted) return;
     final base = LocationService.toTelemetryPayload(
       position,
@@ -363,6 +557,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     _gpsSubscription?.cancel();
     _gpsRetryTimer?.cancel();
     _gpsHeartbeatTimer?.cancel();
+    _simulationTimer?.cancel();
     SyncQueueService().removeListener(_onSyncQueueChanged);
     super.dispose();
   }
@@ -1290,6 +1485,42 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           ],
         ),
         actions: [
+          // Nut MO PHONG chay xe: bam la day realtime toc do/GPS len Web Admin
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: InkWell(
+              onTap: _toggleSimulation,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _isSimulating ? VDBusColors.amberAction : VDBusColors.primary,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _isSimulating ? Icons.stop_circle_outlined : Icons.play_arrow_rounded,
+                      size: 16,
+                      color: VDBusColors.onPrimary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _isSimulating
+                          ? 'Dừng mô phỏng (${_simulatedSpeedKmh.round()} km/h)'
+                          : 'Mô phỏng',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: VDBusColors.onPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
           Container(
             margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -1928,6 +2159,31 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Nut mo phong toc do realtime len Web Admin
+          ElevatedButton.icon(
+            onPressed: _toggleSimulation,
+            icon: Icon(
+              _isSimulating ? Icons.stop_circle_outlined : Icons.speed,
+              color: VDBusColors.onPrimary,
+            ),
+            label: Text(
+              _isSimulating
+                  ? 'ĐANG MÔ PHỎNG ${_simulatedSpeedKmh.round()} km/h — NHẤN ĐỂ DỪNG'
+                  : 'MÔ PHỎNG CHẠY XE (CẬP NHẬT TỐC ĐỘ REALTIME)',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _isSimulating ? VDBusColors.amberAction : VDBusColors.primary,
+              foregroundColor: VDBusColors.onPrimary,
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
           // Fullscreen Navigation CTA
           ElevatedButton.icon(
             onPressed: _openTruckNavigation,
@@ -2607,4 +2863,10 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     final mm2 = dt.month.toString().padLeft(2, '0');
     return '$hh:$mm - $dd/$mm2/${dt.year}';
   }
+}
+
+class _SimWaypoint {
+  final double lat;
+  final double lng;
+  const _SimWaypoint(this.lat, this.lng);
 }

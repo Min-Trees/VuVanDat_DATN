@@ -193,14 +193,16 @@ public class TelematicsService : ITelematicsService
                         && (!tenantId.HasValue || v.TenantId == tenantId.Value))
             .ToListAsync(ct);
 
-        // Một query duy nhất cho bản ghi telemetry mới nhất của mỗi xe (tránh N+1).
+        // Lay toan bo record cua cac xe roi chon ban ghi moi nhat bang DistinctBy
+        // (tranh loi dich GroupBy cua EF/SQL Server tra ve nhieu dong cho 1 xe).
         var vehicleIds = vehicles.Select(v => v.Id).ToList();
-        var latestByVehicle = await _context.TelemetryRecords
+        var latestByVehicle = (await _context.TelemetryRecords
             .AsNoTracking()
             .Where(t => vehicleIds.Contains(t.VehicleId))
-            .GroupBy(t => t.VehicleId)
-            .Select(g => g.OrderByDescending(t => t.RecordedAtUtc).First())
-            .ToDictionaryAsync(t => t.VehicleId, ct);
+            .OrderByDescending(t => t.RecordedAtUtc)
+            .ToListAsync(ct))
+            .DistinctBy(t => t.VehicleId)
+            .ToDictionary(t => t.VehicleId);
 
         var list = vehicles.Select(v =>
         {

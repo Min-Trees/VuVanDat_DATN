@@ -17,6 +17,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
+    "run:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\run-build.ps1",
     "storybook": "npm run storybook --workspace=@vdbus/design-system"
   },
   "devDependencies": {

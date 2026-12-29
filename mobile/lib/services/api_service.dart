@@ -129,6 +129,86 @@ class ApiService {
   /// Kiem tra `exp` cua JWT; neu het han thi goi /auth/refresh de tiep tuc
   /// luong GPS ma khong bat tai xe dang nhap lai. Chi xoa session khi refresh
   /// that bai (refresh token het han / bi thay the).
+  /// Giai truong hop chay app tu Android Studio (cai moi / xoa du lieu app /
+  /// het han ca refresh token): dam bao luon co phien hop le va vehicleId
+  /// de mo duong dong bo telemetry len Web Admin ma khong can thao tac tay.
+  static const String defaultDriverEmail = 'driver.tuan@vdbus.vn';
+  static const String defaultDriverPassword = 'AdminPassword123!';
+  static Future<void>? _autoLoginInFlight;
+
+  static Future<void> ensureDriverSession() async {
+    final token = await getToken();
+    if (token != null && token.isNotEmpty) return;
+
+    final inFlight = _autoLoginInFlight;
+    if (inFlight != null) return inFlight;
+
+    final future = _performAutoLogin();
+    _autoLoginInFlight = future;
+    try {
+      await future;
+    } finally {
+      _autoLoginInFlight = null;
+    }
+  }
+
+  static Future<void> _performAutoLogin() async {
+    // Mặc định đăng nhập tài xế mẫu đã gán xe 43C-189.24; nếu phiên cũ có
+    // email khác thì thử email đó trước rồi mới fallback về tài xế mặc định.
+    final prefs = await SharedPreferences.getInstance();
+    final savedEmail = (prefs.getString('vdbus_driver_email') ?? '').trim();
+    if (savedEmail.isNotEmpty &&
+        savedEmail.toLowerCase() != defaultDriverEmail) {
+      final res = await login(savedEmail, defaultDriverPassword);
+      if (res != null) return;
+    }
+    await login(defaultDriverEmail, defaultDriverPassword);
+  }
+
+  /// Đảm bảo luôn có `vdbus_driver_vehicle_id` trước khi đẩy telemetry.
+  /// Nếu driver chưa được gán xe trong DB, fallback sang xe mẫu 43C-189.24.
+  static Future<String?> ensureVehicleId() async {
+    var vehicleId = await getVehicleId();
+    if (vehicleId != null && vehicleId.isNotEmpty) return vehicleId;
+
+    final token = await getToken();
+    if (token == null) return null;
+    try {
+      final res = await client.get(
+        Uri.parse('$baseUrl/vehicles'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      final list = decoded is List ? decoded : <dynamic>[];
+      Map<String, dynamic>? target;
+      for (final item in list.whereType<Map<String, dynamic>>()) {
+        final plate = item['licensePlate']?.toString() ?? '';
+        if (plate.replaceAll(RegExp(r'[\s.-]'), '') == '43C18924') {
+          target = item;
+          break;
+        }
+      }
+      target ??= list.whereType<Map<String, dynamic>>().firstOrNull;
+      if (target == null) return null;
+      vehicleId = target['id']?.toString();
+      final plate = target['licensePlate']?.toString();
+      final prefs = await SharedPreferences.getInstance();
+      if (vehicleId != null && vehicleId.isNotEmpty) {
+        await prefs.setString('vdbus_driver_vehicle_id', vehicleId);
+      }
+      if (plate != null && plate.isNotEmpty) {
+        await prefs.setString('vdbus_driver_vehicle_plate', plate);
+      }
+      return vehicleId;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> ensureValidToken() async {
     final token = await _readRawToken();
     if (token != null && !_isTokenExpired(token)) return;
