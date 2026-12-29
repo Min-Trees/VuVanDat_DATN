@@ -1,0 +1,246 @@
+// ============================================================================
+// VDBUS - Workspacelayout cho 3 trang nghiep vu:
+//   Nhan su hop dong (hr-ops), Ke toan ky & so cai (accounting-ops),
+//   Ho so khach hang 360 (customer360)
+// Dung chung design tokens, khong class CSS "trong" khong co dinh nghia.
+// ============================================================================
+@use 'vdbus-foundation' as *;
+
+.vdbus-ws {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-5);
+}
+
+.vdbus-ws__kpis {
+  @include auto-grid(200px);
+}
+
+.vdbus-ws__kpi {
+  @include surface-card;
+
+  padding: var(--vdbus-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-1);
+  border-left: 3px solid var(--vdbus-color-primary);
+
+  &--warning { border-left-color: var(--vdbus-color-amber); }
+  &--error { border-left-color: var(--vdbus-color-error-text); }
+  &--success { border-left-color: var(--vdbus-color-success-text); }
+
+  span {
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-muted);
+    font-weight: var(--vdbus-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  strong {
+    font-size: 24px;
+    font-weight: var(--vdbus-font-weight-bold);
+    color: var(--vdbus-color-text-primary);
+    line-height: 1.2;
+
+    @include tabular;
+  }
+}
+
+.vdbus-ws__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vdbus-space-4);
+
+  @include down($breakpoint-lg) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.vdbus-ws__grid--sidebar {
+  grid-template-columns: 280px minmax(0, 1fr);
+
+  @include down($breakpoint-lg) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.vdbus-ws__panel {
+  @include surface-card;
+
+  padding: var(--vdbus-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-3);
+  min-width: 0;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vdbus-space-3);
+    flex-wrap: wrap;
+    padding-bottom: var(--vdbus-space-2);
+    border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  }
+
+  &__title {
+    margin: 0;
+    font-size: var(--vdbus-font-size-md);
+    font-weight: var(--vdbus-font-weight-semibold);
+    color: var(--vdbus-color-text-primary);
+  }
+
+  &__subtitle {
+    margin: 2px 0 0;
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-muted);
+  }
+
+  &__actions {
+    display: flex;
+    gap: var(--vdbus-space-2);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+}
+
+.vdbus-ws__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--vdbus-space-3);
+  align-items: end;
+  padding: var(--vdbus-space-3);
+  background-color: var(--vdbus-color-bg-subtle);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  border-radius: var(--vdbus-radius-md);
+}
+
+.vdbus-ws__form-actions {
+  display: flex;
+  gap: var(--vdbus-space-2);
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.vdbus-ws__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-1);
+  max-height: 620px;
+  overflow-y: auto;
+
+  @include scrollbar-thin;
+}
+
+.vdbus-ws__list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--vdbus-space-3);
+  background-color: var(--vdbus-color-bg-surface);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+  border-radius: var(--vdbus-radius-md);
+  text-align: left;
+  cursor: pointer;
+  color: var(--vdbus-color-text-primary);
+  font-family: var(--vdbus-font-family);
+  transition: background-color $duration-fast ease, border-color $duration-fast ease;
+
+  &:hover { background-color: var(--vdbus-color-bg-hover); }
+  &:focus-visible { @include focus-ring; }
+
+  &--active {
+    border-color: var(--vdbus-color-primary);
+    background-color: var(--vdbus-color-bg-hover);
+  }
+
+  strong {
+    font-size: var(--vdbus-font-size-sm);
+    font-weight: var(--vdbus-font-weight-semibold);
+  }
+
+  small {
+    font-size: var(--vdbus-font-size-xs);
+    color: var(--vdbus-color-text-muted);
+  }
+}
+
+.vdbus-ws__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vdbus-space-2);
+}
+
+.vdbus-ws__callout {
+  padding: var(--vdbus-space-3) var(--vdbus-space-4);
+  border-radius: var(--vdbus-radius-md);
+  font-size: var(--vdbus-font-size-sm);
+  line-height: 1.5;
+  background-color: var(--vdbus-color-success-bg);
+  border: var(--vdbus-border-width) solid var(--vdbus-color-success-border);
+  color: var(--vdbus-color-success-text);
+
+  &--error {
+    background-color: var(--vdbus-color-error-bg);
+    border-color: var(--vdbus-color-error-border);
+    color: var(--vdbus-color-error-text);
+  }
+}
+
+.vdbus-ws__table-wrap {
+  width: 100%;
+  overflow-x: auto;
+
+  @include scrollbar-thin;
+}
+
+.vdbus-ws__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--vdbus-font-size-sm);
+
+  th, td {
+    padding: var(--vdbus-space-2) var(--vdbus-space-3);
+    text-align: left;
+    border-bottom: var(--vdbus-border-width) solid var(--vdbus-color-border-subtle);
+    white-space: nowrap;
+  }
+
+  th {
+    font-size: var(--vdbus-font-size-xs);
+    font-weight: var(--vdbus-font-weight-semibold);
+    color: var(--vdbus-color-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    background-color: var(--vdbus-color-bg-subtle);
+  }
+
+  tbody tr:hover { background-color: var(--vdbus-color-bg-hover); }
+
+  td.vdbus-ws__num {
+    text-align: right;
+
+    @include tabular;
+  }
+
+  &__actions {
+    display: flex;
+    gap: var(--vdbus-space-1);
+    align-items: center;
+  }
+}
+
+.vdbus-ws__empty {
+  padding: var(--vdbus-space-6);
+  text-align: center;
+  color: var(--vdbus-color-text-muted);
+  font-size: var(--vdbus-font-size-sm);
+}
+
+.vdbus-ws__badges {
+  display: flex;
+  gap: var(--vdbus-space-1);
+  flex-wrap: wrap;
+}
