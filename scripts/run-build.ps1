@@ -57,16 +57,49 @@ if (Test-Path $localEnv) {
     }
 }
 
-# Tim cac cong cu PostgreSQL
-$psql = @((Get-Command psql.exe -ErrorAction SilentlyContinue).Source, (Join-Path $PgBin 'psql.exe')) |
-    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-$pgDump = @((Get-Command pg_dump.exe -ErrorAction SilentlyContinue).Source, (Join-Path $PgBin 'pg_dump.exe')) |
-    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-$pgRestore = @((Get-Command pg_restore.exe -ErrorAction SilentlyContinue).Source, (Join-Path $PgBin 'pg_restore.exe')) |
-    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if (-not $psql) { throw 'Khong tim thay psql.exe' }
+# Tim PostgreSQL tools (tự dò mọi phiên bản cài đặt, không phụ thuộc PATH)
+$psqlInPath = (Get-Command psql.exe -ErrorAction SilentlyContinue).Source
+$pgBinsList = New-Object System.Collections.Generic.List[string]
+if ($PgBin -and (Test-Path $PgBin)) { $pgBinsList.Add($PgBin) }
+if ($psqlInPath) { $pgBinsList.Add((Split-Path -Parent $psqlInPath)) }
+Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | ForEach-Object {
+        $b = Join-Path $_.FullName 'bin'
+        if (Test-Path (Join-Path $b 'psql.exe')) { $pgBinsList.Add($b) }
+    }
+$pgBins = @($pgBinsList | Select-Object -Unique)
+
+function Find-PgTool([string]$name) {
+    $cmd = Get-Command $name -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($b in $pgBins) {
+        $p = [IO.Path]::Combine($b, $name)
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
+    return $null
+}
+$psql = Find-PgTool 'psql.exe'
+$pgDump = Find-PgTool 'pg_dump.exe'
+$pgRestore = Find-PgTool 'pg_restore.exe'
+if (-not $psql) { throw 'Khong tim thay psql.exe (cai PostgreSQL hoac truyen -PgBin)' }
 $env:PGPASSWORD = $DbPassword
 $dbArgs = @('-h', 'localhost', '-p', '5432', '-U', $DbUser, '-d', $DbName)
+
+# Tim Node/npm va dam bao node_modules duoc cai dat (co the chay tu may khac)
+function Resolve-NodeTool([string]$name) {
+    $local = Join-Path $Root "node_modules\.bin\$name.cmd"
+    if (Test-Path $local) { return $local }
+    $cmd = Get-Command $name -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($candidate in @('C:\Program Files\nodejs', "$env:LOCALAPPDATA\Programs\nodejs")) {
+        $p = Join-Path $candidate "$name.cmd"
+        if (Test-Path $p) { return $p }
+    }
+    return $null
+}
+$env:Path = ( @('C:\Program Files\nodejs', "$env:LOCALAPPDATA\Programs\nodejs", (Join-Path $Root 'node_modules\.bin')) +
+    ($env:Path -split ';' | Where-Object { $_ }) ) -join ';'
+$npmCmd = Resolve-NodeTool 'npm.cmd'
 
 # Chon file dump seed moi nhat (mac dinh uu tien ban da push len git)
 function Get-LatestSeedDump {
@@ -100,12 +133,15 @@ if (-not $SkipSeed) {
     $seedDump = Get-LatestSeedDump
     if (-not $SeedSql -and $pgRestore -and $seedDump) {
         Write-Host "    -> Khoi phuc tu $($seedDump.Name) (pg_restore --clean --if-exists)" -ForegroundColor White
-        $restoreResult = & $pgRestore @dbArgs --clean --if-exists --no-owner --no-privileges $seedDump.FullName 2>&1
-        $restoreErrors = @($restoreResult | Select-String -Pattern 'error:|FATAL')
-        if ($LASTEXITCODE -ne 0 -or $restoreErrors.Count -gt 0) {
-            $restoreErrors | Select-Object -First 10 | Write-Warn
-            Write-Warn 'pg_restore co loi - tiep tuc de backend kiem tra schema'
-        } else { Write-Ok "Da nap seed tu $($seedDump.Name)" }
+        $ErrorActionPreference = 'Continue'
+try {
+    $restoreResult = & $pgRestore @dbArgs --clean --if-exists --no-owner --no-privileges $seedDump.FullName 2>&1
+    $restoreErrors = @($restoreResult | Where-Object { $_ -is [string] -and $_ -match 'error:|FATAL' })
+    if ($LASTEXITCODE -ne 0 -or $restoreErrors.Count -gt 0) {
+        $restoreErrors | Select-Object -First 10 | Write-Warn
+        Write-Warn 'pg_restore co loi - tiep tuc de backend kiem tra schema'
+    } else { Write-Ok "Da nap seed tu $($seedDump.Name)" }
+} finally { $ErrorActionPreference = 'Stop' }
     } else {
         $seedOrder = @(
             'seed-master-data.sql', 'seed-incidents.sql', 'seed-business-real.sql',
@@ -167,9 +203,23 @@ try {
 # ------------------------------------------------------------------ 4. WEB ADMIN
 Write-Step "4/5 Build & chay Web Admin tai http://localhost:$Port"
 if (-not $SkipBuild) {
+    # Dam bao da cai node_modules (tsc/vite nam trong node_modules\.bin)
+    $tscLocal = Join-Path $Root 'node_modules\.bin\tsc.cmd'
+    $viteLocal = Join-Path $Root 'node_modules\vite\bin\vite.js'
+    if (-not (Test-Path $tscLocal) -or -not (Test-Path $viteLocal)) {
+        if (-not $npmCmd) { throw 'Khong tim thay npm.exe - cai Node.js LTS truoc khi chay script.' }
+        Write-Warn 'Chua co node_modules - dang chay npm install...'
+        Push-Location $Root
+        try {
+            & $npmCmd install --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw 'npm install that bai.' }
+        } finally { Pop-Location }
+    }
+    $env:Path = (Join-Path $Root 'node_modules\.bin') + ';' + $env:Path
     Push-Location (Join-Path $Root 'web\admin')
     try {
-        npm run build
+        $buildCmd = if ($npmCmd) { $npmCmd } else { 'npm' }
+        & $buildCmd run build
         if ($LASTEXITCODE -ne 0) { throw 'Build Web Admin that bai.' }
         Write-Ok 'Build Web Admin thanh cong'
     } finally { Pop-Location }
@@ -219,20 +269,25 @@ else {
             }
 
         $rel = $dumpPath.Substring($Root.Length + 1).Replace('\', '/')
-        git add -- $rel 2>&1 | Out-Null
-        $staged = git diff --cached --name-only -- $rel
-        if ($staged) {
-            git commit -m "$CommitMessage" 2>&1 | Out-Null
-            Write-Ok "Da commit $rel"
-            if (-not $NoPush) {
-                $pushOut = git push origin HEAD 2>&1
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Warn ($pushOut | Where-Object { $_ -is [string] -and $_ -match 'error|rejected|failed|timed out|could not' } | Select-Object -First 3)
-                    throw 'git push that bai.'
-                }
-                Write-Ok 'Da push len origin'
-            } else { Write-Warn 'Bo qua push (-NoPush)' }
-        } else { Write-Ok 'Khong co thay doi seed de commit' }
+        # Tam tat ErrorActionPreference de stderr cua git (PowerShell 5.1) khong bien thanh NativeCommandError
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            git add -- $rel 2>&1 | Out-Null
+            $staged = git diff --cached --name-only -- $rel
+            if ($staged) {
+                git commit -m "$CommitMessage" 2>&1 | Out-Null
+                Write-Ok "Da commit $rel"
+                if (-not $NoPush) {
+                    $pushOut = git push origin HEAD 2>&1
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Warn ($pushOut | Where-Object { $_ -is [string] -and $_ -match 'error|rejected|failed|timed out|could not' } | Select-Object -First 3)
+                        throw 'git push that bai.'
+                    }
+                    Write-Ok 'Da push len origin'
+                } else { Write-Warn 'Bo qua push (-NoPush)' }
+            } else { Write-Ok 'Khong co thay doi seed de commit' }
+        } finally { $ErrorActionPreference = $prevEap }
     } finally { Pop-Location }
 }
 
