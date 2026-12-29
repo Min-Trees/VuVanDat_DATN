@@ -20,6 +20,16 @@ Future<String?> readInitialScreen() async {
   }
 }
 
+/// Doc co mo phong tu intent Android (`--es action simulate`).
+Future<bool> readSimulationFlag() async {
+  try {
+    const channel = MethodChannel('vn.vdbus.driver/screen');
+    return await channel.invokeMethod<bool>('getSimulateFlag') ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
 class VDBusDriverApp extends StatefulWidget {
   final Widget? home;
   final String? debugInitialScreen;
@@ -32,6 +42,7 @@ class VDBusDriverApp extends StatefulWidget {
 
 class _VDBusDriverAppState extends State<VDBusDriverApp> {
   late Future<String?> _screen;
+  late Future<bool> _simulate;
   final ThemeController _themeController = ThemeController();
 
   @override
@@ -40,6 +51,7 @@ class _VDBusDriverAppState extends State<VDBusDriverApp> {
     _screen = widget.debugInitialScreen != null
         ? Future.value(widget.debugInitialScreen)
         : readInitialScreen();
+    _simulate = widget.home != null ? Future.value(false) : readSimulationFlag();
 
     // Nap che do sang/toi da luu va khoi tao hang doi dong bo offline.
     _themeController.load();
@@ -63,11 +75,15 @@ class _VDBusDriverAppState extends State<VDBusDriverApp> {
           themeMode: _themeController.themeMode,
           debugShowCheckedModeBanner: false,
           home: widget.home ??
-              FutureBuilder<String?>(
-                future: _screen,
+              FutureBuilder<List<dynamic>>(
+                future: Future.wait([_screen, _simulate]),
                 builder: (context, snapshot) {
-                  final screen = snapshot.data;
-                  return DriverMainScreen(debugInitialScreen: screen);
+                  final screen = snapshot.data?[0] as String?;
+                  final simulate = snapshot.data?[1] == true;
+                  return DriverMainScreen(
+                    debugInitialScreen: screen,
+                    autoStartSimulation: simulate,
+                  );
                 },
               ),
         );

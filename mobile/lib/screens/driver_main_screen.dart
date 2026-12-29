@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 import '../core/sync/sync_queue.dart';
 import '../core/theme/theme.dart';
@@ -27,7 +28,14 @@ class DriverMainScreen extends StatefulWidget {
   /// Cac gia tri ho tro: 'trip', 'cockpit', 'epod', 'wallet', 'documents', 'fuel'.
   final String? debugInitialScreen;
 
-  const DriverMainScreen({super.key, this.debugInitialScreen});
+  /// Tu dong bat mo phong khi khoi chay bang intent `--es action simulate`.
+  final bool autoStartSimulation;
+
+  const DriverMainScreen({
+    super.key,
+    this.debugInitialScreen,
+    this.autoStartSimulation = false,
+  });
 
   @override
   State<DriverMainScreen> createState() => _DriverMainScreenState();
@@ -119,6 +127,29 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     _applyDebugInitialScreen();
     _themeController.load();
     _watchSyncQueue();
+    _setupSimulationChannel();
+    if (widget.autoStartSimulation) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isSimulating) _startSimulation();
+      });
+    }
+  }
+
+  /// Nhan lenh mo phong tu ADB / Android Studio:
+  /// adb shell am start -n vn.vdbus.driver.vdbus_driver/.MainActivity --es action simulate
+  void _setupSimulationChannel() {
+    const channel = MethodChannel('vn.vdbus.driver/screen');
+    channel.setMethodCallHandler((call) async {
+      if (!mounted) return null;
+      switch (call.method) {
+        case 'toggleSimulation':
+          _toggleSimulation();
+        case 'openScreen':
+          final target = call.arguments as String?;
+          if (target == 'cockpit') setState(() => _currentIndex = 1);
+      }
+      return null;
+    });
   }
 
   /// Nạp id tài xế / phương tiện đã lưu từ phiên đăng nhập.
@@ -275,6 +306,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   // ---------------------------------------------------------------------------
 
   void _toggleSimulation() {
+    debugPrint('[SIM] toggle pressed, current=$_isSimulating');
     if (_isSimulating) {
       _stopSimulation();
       return;
@@ -283,6 +315,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   }
 
   void _startSimulation() {
+    debugPrint('[SIM] start simulation, vehicleId=$_vehicleId');
     // Khoi dong tu vi tri GPS hien co neu co, de khong nhay toa do dot ngot.
     final last = LocationService().lastPosition;
     if (last != null) {
@@ -374,7 +407,11 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     };
 
     _lastGpsPushAt = DateTime.now();
-    final result = await ApiService.ingestTelemetry(payload);
+    final result = await ApiService.ingestTelemetry(
+      payload,
+      bypassThrottle: true,
+    );
+    debugPrint('[SIM] ingest speed=${payload['speedKmh']} success=${result.isSuccess} status=${result.statusCode} body=${result.data}');
     if (!result.isSuccess &&
         result.statusCode != 401 &&
         result.statusCode != 403 &&
@@ -1485,68 +1522,17 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           ],
         ),
         actions: [
-          // Nut MO PHONG chay xe: bam la day realtime toc do/GPS len Web Admin
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-            child: InkWell(
-              onTap: _toggleSimulation,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: _isSimulating ? VDBusColors.amberAction : VDBusColors.primary,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _isSimulating ? Icons.stop_circle_outlined : Icons.play_arrow_rounded,
-                      size: 16,
-                      color: VDBusColors.onPrimary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _isSimulating
-                          ? 'Dừng mô phỏng (${_simulatedSpeedKmh.round()} km/h)'
-                          : 'Mô phỏng',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: VDBusColors.onPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          // Nut MO PHONG chay xe (icon gon de app bar khong bi overflow)
+          IconButton(
+            icon: Icon(
+              _isSimulating ? Icons.stop_circle_outlined : Icons.play_circle_outlined,
+              color: _isSimulating ? VDBusColors.amberAction : VDBusColors.primary,
+              size: 22,
             ),
-          ),
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: VDBusColors.successBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: VDBusColors.successText),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircleAvatar(
-                  radius: 4,
-                  backgroundColor: VDBusColors.successText,
-                ),
-                SizedBox(width: 6),
-                Text(
-                  'Trực tuyến',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: VDBusColors.successText,
-                  ),
-                ),
-              ],
-            ),
+            tooltip: _isSimulating
+                ? 'Dừng mô phỏng (${_simulatedSpeedKmh.round()} km/h)'
+                : 'Mô phỏng chạy xe',
+            onPressed: _toggleSimulation,
           ),
           // Badge hàng đợi đồng bộ offline & mục lỗi
           if (_pendingSyncCount > 0 || _failedSyncCount > 0)

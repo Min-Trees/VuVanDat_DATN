@@ -884,9 +884,11 @@ class ApiService {
   static Future<ApiResult<Map<String, dynamic>>> ingestTelemetry(
     Map<String, dynamic> data, {
     Duration minInterval = const Duration(seconds: 5),
+    bool bypassThrottle = false,
   }) async {
     final now = DateTime.now().toUtc();
-    if (_lastTelemetryPushAt != null &&
+    if (!bypassThrottle &&
+        _lastTelemetryPushAt != null &&
         now.difference(_lastTelemetryPushAt!) < minInterval) {
       return ApiResult.success(<String, dynamic>{
         'ok': true,
@@ -895,9 +897,11 @@ class ApiService {
     }
     _lastTelemetryPushAt = now;
 
-    // Luong GPS that la nguon duy nhat. Khi co vi tri thật, ghi de payload cua
-    // cockpit/navigation (co the dang mo phong) de admin khong nhan nhan giả.
-    final realGps = LocationService().lastPosition;
+    // Luong GPS that la nguon duy nhat khi KHONG mo phong. Khi payload da danh
+    // dau `isSimulated: true` (nut Mo phong tren app) thi GIU NGUYEN toa do va
+    // toc do mo phong, khong de GPS xe dung yen ghi de ve 0 km/h.
+    final isSimulated = data['isSimulated'] == true;
+    final realGps = isSimulated ? null : LocationService().lastPosition;
     final normalized = realGps != null
         ? {
             ...data,

@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
 
     private val channelName = "vn.vdbus.driver/screen"
     private var pendingScreen: String? = null
+    private var pendingSimulate = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -27,6 +28,9 @@ class MainActivity : FlutterActivity() {
                 if (call.method == "getInitialScreen") {
                     result.success(pendingScreen ?: intent?.getStringExtra("screen"))
                     pendingScreen = null
+                } else if (call.method == "getSimulateFlag") {
+                    result.success(pendingSimulate || intent?.getStringExtra("action") == "simulate")
+                    pendingSimulate = false
                 } else {
                     result.notImplemented()
                 }
@@ -36,14 +40,20 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         pendingScreen = intent?.getStringExtra("screen")
+        pendingSimulate = intent?.getStringExtra("action") == "simulate"
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val screen = intent.getStringExtra("screen") ?: return
         val engine = flutterEngine ?: return
-        MethodChannel(engine.dartExecutor.binaryMessenger, channelName)
-            .invokeMethod("openScreen", screen)
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, channelName)
+
+        // adb shell am start -n vn.vdbus.driver.vdbus_driver/.MainActivity --es action simulate
+        if (intent.getStringExtra("action") == "simulate") {
+            channel.invokeMethod("toggleSimulation", null)
+        }
+        val screen = intent.getStringExtra("screen") ?: return
+        channel.invokeMethod("openScreen", screen)
     }
 }
