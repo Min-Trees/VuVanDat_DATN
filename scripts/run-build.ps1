@@ -209,10 +209,14 @@ else {
 
     Push-Location $Root
     try {
-        # Giu cac ban seed gan nhat (toi da 3) de repo khong phinh to
+        # Giu toi da 3 ban seed gan nhat, KHONG xoa file da track trong git
+        $tracked = @(git ls-files -- 'backups/*.dump')
         Get-ChildItem $Backups -Filter 'vdbus_logistics_seed_*.dump' -File |
             Sort-Object LastWriteTime -Descending | Select-Object -Skip 3 |
-            ForEach-Object { Remove-Item $_.FullName -Force }
+            ForEach-Object {
+                $relOld = $_.FullName.Substring($Root.Length + 1).Replace('\', '/')
+                if ($tracked -notcontains $relOld) { Remove-Item $_.FullName -Force }
+            }
 
         $rel = $dumpPath.Substring($Root.Length + 1).Replace('\', '/')
         git add -- $rel 2>&1 | Out-Null
